@@ -132,10 +132,16 @@ Content layout matches GDroid, so an existing install keeps working:
 - `gma`: addon archive parsing plus content whitelist (engine libraries and traversal rejected).
 - `launch_plan`: the full contract the engine is started with — the fifteen environment variables the original launcher sets (`APP_DATA_PATH`, `APP_LIB_PATH`, `SOURCEVR_GAME`, `EXTRAS_VPK_PATH`, cache and TMPDIR variables), the argument vector, and a readiness check that names what is missing instead of failing silently.
 - `engine`: the entry libraries are actually loaded with `dlopen`, and bionic's first-missing-dependency errors are resolved by mapping the named dependency with `RTLD_GLOBAL` and retrying. Verified on device: both entry libraries load and `LauncherMainAndroid` is found.
+- `engine::warm_directory`: every `lib*.so` in the engine directory is mapped up front, so the engine's own later `dlopen("libengine.so")` by soname resolves its `DT_NEEDED` from what is already resident.
+- Dedicated game activity (`android/app/GameActivity.java`): loads the engine libraries from the installed GDroid directory, registers the entry libraries with the class loader via `System.load`, and calls `LauncherMainAndroid`. Verified on device: SDL creates the surface (2164x936), reports `Running main function LauncherMainAndroid`, sets landscape and enters its main loop.
+
+### In progress
+
+- The engine enters `LauncherMainAndroid` and starts, then the process dies. The engine's own crash handler arms before the death but leaves a zero-byte `.part` file, so the cause is not yet recorded; the session log shows the engine reaching `dlopen("libengine.so")` and failing to resolve `libphonon.so` before `warm_directory` was introduced. Next step is to re-run with the warmed directory and capture the engine's diagnostics (or a tombstone) to name the real failure.
 
 ### Not done
 
-- The app does not call `LauncherMainAndroid` yet — the symbol is located and reported, but the engine is not entered, because doing so takes over the process (SDL owns the surface and the main loop) and needs its own activity.
+- The engine is not yet running to the point of showing a frame — it is entered, SDL owns the surface, and the launch then dies as described above.
 - No settings UI for launch arguments, resolution or heap size (values are fixed in `MainActivity`).
 - No localization UI: `localize` is exposed and tested, but no screen reads the tables yet.
 - `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.

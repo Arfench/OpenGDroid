@@ -29,14 +29,33 @@ test -f "$SO"
 
 echo "==> compiling java"
 rm -rf build
-mkdir -p build/classes build/dex build/lib/arm64-v8a
-"$JAVA_HOME/bin/javac" --release 11 -encoding UTF-8 -cp "$(cygpath -w "$ANDROID_JAR" 2>/dev/null || echo "$ANDROID_JAR")" \
-    -d build/classes app/MainActivity.java Core.java
+mkdir -p build/classes build/sdlclasses build/dex build/lib/arm64-v8a
+# --release 8: d8 3.3.20 in build-tools android-13 rejects the NestHost attribute
+# that newer javac emits for nested classes.
+AJ_WIN="$(cygpath -w "$ANDROID_JAR" 2>/dev/null || echo "$ANDROID_JAR")"
+# The SDL layer is compiled only to resolve our subclasses' supertypes; its
+# bytecode ships from sdl-smali, so these classes are never dexed.
+"$JAVA_HOME/bin/javac" --release 8 -encoding UTF-8 -cp "$AJ_WIN" \
+    -d build/sdlclasses sdl/org/libsdl/app/*.java
+"$JAVA_HOME/bin/javac" --release 8 -encoding UTF-8 -cp "$AJ_WIN;build/sdlclasses" \
+    -d build/classes app/MainActivity.java app/GameActivity.java Core.java
 
-echo "==> dexing"
+echo "==> dexing app classes"
+# Only our own classes go through d8: the same build-tools release crashes with
+# an internal NPE on any anonymous class compiled by a modern javac.
 "$JAVA_HOME/bin/java" -cp "$(cygpath -w "$D8_JAR" 2>/dev/null || echo "$D8_JAR")" com.android.tools.r8.D8 \
-    --min-api "$MIN_SDK" --output build/dex \
+    --min-api "$MIN_SDK" --lib "$(cygpath -w "$ANDROID_JAR" 2>/dev/null || echo "$ANDROID_JAR")" \
+    --output build/dex \
     $(find build/classes -name '*.class')
+
+echo "==> assembling SDL layer from smali"
+# The SDL Java layer is taken verbatim from the original APK's bytecode rather
+# than recompiled: it is the exact code the engine was built against, and it
+# dodges the d8 crash above. Sources in sdl/ document the same classes.
+: "${SMALI_JAR:?set SMALI_JAR to a smali jar}"
+"$JAVA_HOME/bin/java" -jar "$(cygpath -w "$SMALI_JAR" 2>/dev/null || echo "$SMALI_JAR")" \
+    a sdl-smali -o build/dex/classes2.dex
+test -f build/dex/classes2.dex
 
 echo "==> linking resources"
 "$AAPT2" link -o build/base.apk --manifest app/AndroidManifest.xml \
@@ -52,6 +71,7 @@ build = pathlib.Path(sys.argv[1])
 shutil.copyfile(build / "base.apk", build / "app-unsigned.apk")
 with zipfile.ZipFile(build / "app-unsigned.apk", "a", zipfile.ZIP_DEFLATED) as z:
     z.write(build / "dex/classes.dex", "classes.dex")
+    z.write(build / "dex/classes2.dex", "classes2.dex")
     z.write(build / "lib/arm64-v8a/libopengdroid.so", "lib/arm64-v8a/libopengdroid.so")
 PY
 

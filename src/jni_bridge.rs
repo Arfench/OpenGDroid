@@ -272,3 +272,101 @@ pub extern "system" fn Java_com_opengdroid_core_Core_gmaPathAllowed<'local>(
     };
     i32::from(gma::is_allowed_path(&path))
 }
+
+/// Builds the engine argument vector, one argument per line.
+///
+/// Newline-separated rather than space-separated because content paths contain
+/// spaces (`Download/Garry's Mod`) and splitting on spaces would corrupt them.
+#[no_mangle]
+pub extern "system" fn Java_com_opengdroid_core_Core_launchArgsLines<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    shared_root: JString<'local>,
+    width: jint,
+    height: jint,
+    fullscreen: jboolean,
+    heap_mb: jint,
+    renderer_id: jint,
+    extras: JString<'local>,
+) -> jstring {
+    let Some(shared_root) = read_string(&mut env, &shared_root) else {
+        return std::ptr::null_mut();
+    };
+    let extras_raw = read_string(&mut env, &extras).unwrap_or_default();
+
+    let game_dir = Path::new(&shared_root).join(storage::GAME_DIR);
+    let args = launch::build(
+        &game_dir.to_string_lossy(),
+        Mode::new(width.max(0) as u32, height.max(0) as u32, fullscreen != 0),
+        heap_mb.max(0) as u32,
+        if renderer_id == 1 {
+            Renderer::Vulkan
+        } else {
+            Renderer::OpenGlEs
+        },
+        &Extras::parse(&extras_raw),
+    );
+    to_jstring(&mut env, &args.join("\n"))
+}
+
+/// Builds the engine environment, one `KEY=VALUE` pair per line.
+#[no_mangle]
+pub extern "system" fn Java_com_opengdroid_core_Core_launchEnv<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    shared_root: JString<'local>,
+    game_id: JString<'local>,
+    native_lib_dir: JString<'local>,
+    user_dir: JString<'local>,
+    engine_content: JString<'local>,
+    runtime_vpk: JString<'local>,
+    cache_dir: JString<'local>,
+) -> jstring {
+    let Some(shared_root) = read_string(&mut env, &shared_root) else {
+        return std::ptr::null_mut();
+    };
+    let request = Request {
+        shared_root: Path::new(&shared_root).to_path_buf(),
+        game_id: read_string(&mut env, &game_id).unwrap_or_else(|| "garrysmod".to_owned()),
+        library_candidates: launch_plan::library_candidates(
+            &read_string(&mut env, &native_lib_dir).unwrap_or_default(),
+        ),
+        user_dir: Path::new(&read_string(&mut env, &user_dir).unwrap_or_default()).to_path_buf(),
+        engine_content: Path::new(&read_string(&mut env, &engine_content).unwrap_or_default())
+            .to_path_buf(),
+        runtime_vpk: Path::new(&read_string(&mut env, &runtime_vpk).unwrap_or_default())
+            .to_path_buf(),
+        cache_dir: Path::new(&read_string(&mut env, &cache_dir).unwrap_or_default()).to_path_buf(),
+        mode: Mode::new(1280, 720, true),
+        heap_mb: 1024,
+        renderer: Renderer::OpenGlEs,
+        extras: Extras::parse(""),
+    };
+
+    let lines = launch_plan::environment(&request)
+        .into_iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    to_jstring(&mut env, &lines)
+}
+
+/// Loads the entry libraries and keeps them mapped, so SDL can use them.
+///
+/// Returns the same JSON as [`Java_com_opengdroid_core_Core_engineProbe`]; the
+/// difference is intent: this is the real load the engine will run on, so it
+/// warms every library in the directory. The engine later calls
+/// `dlopen("libengine.so")` by soname, and bionic resolves those dependencies
+/// only from what is already mapped.
+#[no_mangle]
+pub extern "system" fn Java_com_opengdroid_core_Core_loadEngineLibraries<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    library_dir: JString<'local>,
+) -> jstring {
+    let Some(dir) = read_string(&mut env, &library_dir) else {
+        return std::ptr::null_mut();
+    };
+    let json = api::engine_probe_json(&engine::warm_directory(Path::new(&dir)));
+    to_jstring(&mut env, &json)
+}

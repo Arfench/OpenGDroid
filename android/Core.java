@@ -93,4 +93,31 @@ public final class Core {
      * <p>Libraries are unloaded again, so the call has no lasting effect.
      */
     public static native String engineProbe(String libraryDir);
+
+    /**
+     * Builds the engine argument vector, one argument per line.
+     *
+     * <p>Newline-separated because content paths contain spaces.
+     */
+    public static native String launchArgsLines(
+            String sharedRoot,
+            int width,
+            int height,
+            boolean fullscreen,
+            int heapMb,
+            int rendererId,
+            String extras);
+
+    /** Builds the engine environment, one {@code KEY=VALUE} pair per line. */
+    public static native String launchEnv(
+            String sharedRoot,
+            String gameId,
+            String nativeLibDir,
+            String userDir,
+            String engineContent,
+            String runtimeVpk,
+            String cacheDir);
+
+    /** Loads the entry libraries and keeps them mapped for the engine. */
+    public static native String loadEngineLibraries(String libraryDir);
 }

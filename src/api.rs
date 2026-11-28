@@ -105,8 +105,12 @@ pub fn readiness_json(readiness: &Readiness) -> String {
 /// Reports an engine library probe as JSON.
 ///
 /// Shape: `{"all_loaded":bool,"entry_symbol":bool,"failed":[string],
-/// "errors":[string],"libraries":[{"name":string,"loaded":bool,
-/// "error":string|null,"entry_symbol":bool}]}`.
+/// "errors":[string],"loaded":[string],"unresolved":[string],
+/// "libraries":[{"name":string,"loaded":bool,"error":string|null,
+/// "entry_symbol":bool}]}`.
+///
+/// `unresolved` lists libraries that could not be mapped during a directory
+/// warm-up, as `name: reason`.
 pub fn engine_probe_json(probe: &Probe) -> String {
     let libraries: Vec<String> = probe
         .libraries
@@ -126,13 +130,20 @@ pub fn engine_probe_json(probe: &Probe) -> String {
         })
         .collect();
 
+    let unresolved: Vec<String> = probe
+        .failed_to_load
+        .iter()
+        .map(|(name, error)| format!("{name}: {error}"))
+        .collect();
+
     format!(
-        "{{\"all_loaded\":{},\"entry_symbol\":{},\"failed\":{},\"errors\":{},\"loaded\":{},\"libraries\":[{}]}}",
+        "{{\"all_loaded\":{},\"entry_symbol\":{},\"failed\":{},\"errors\":{},\"loaded\":{},\"unresolved\":{},\"libraries\":[{}]}}",
         probe.all_loaded(),
         probe.entry_symbol_found(),
         json_string_array(&probe.failed()),
         json_string_array(&probe.errors()),
         json_string_array(&probe.loaded),
+        json_string_array(&unresolved),
         libraries.join(",")
     )
 }

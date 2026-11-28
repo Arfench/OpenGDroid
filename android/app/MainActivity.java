@@ -58,6 +58,11 @@ public final class MainActivity extends Activity {
         saveCfg.setOnClickListener(v -> writeConfig());
         root.addView(saveCfg);
 
+        Button start = new Button(this);
+        start.setText("Запустить движок");
+        start.setOnClickListener(v -> startEngine());
+        root.addView(start);
+
         ScrollView scroll = new ScrollView(this);
         output = new TextView(this);
         output.setTextSize(12);
@@ -265,6 +270,18 @@ public final class MainActivity extends Activity {
             }
         }
         return 0;
+    }
+
+    /** Starts the engine in its own activity, so a failure here is not fatal. */
+    private void startEngine() {
+        say("Запуск движка: открываю GameActivity");
+        render();
+        try {
+            startActivity(new android.content.Intent(this, GameActivity.class));
+        } catch (Throwable t) {
+            say("Запуск движка: ошибка: " + t);
+            render();
+        }
     }
 
     /** Writes the generated config where the engine expects it. */

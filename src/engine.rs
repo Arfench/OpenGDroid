@@ -41,6 +41,8 @@ pub struct Probe {
     pub libraries: Vec<LibraryLoad>,
     /// Every library the loader mapped, dependencies included.
     pub loaded: Vec<String>,
+    /// Libraries that could not be mapped, with the loader's reason.
+    pub failed_to_load: Vec<(String, String)>,
 }
 
 impl Probe {
@@ -70,6 +72,63 @@ impl Probe {
             .map(|lib| lib.name.clone())
             .collect()
     }
+}
+
+/// Loads every shared library in `dir` globally, then probes the entry libraries.
+///
+/// The engine calls `dlopen("libengine.so")` and friends itself, later, by
+/// soname. Bionic resolves their `DT_NEEDED` only from what is already mapped,
+/// so a dependency that was not warmed up here fails inside the engine — long
+/// after the launcher looked healthy. Warming the whole directory is what makes
+/// those later loads succeed.
+///
+/// Ordering does not need to be known: [`load_with_dependencies`] resolves
+/// whatever the loader names, so a library whose dependency has not been
+/// reached yet still loads.
+pub fn warm_directory(dir: &Path) -> Probe {
+    let mut probe = Probe::default();
+
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with("lib") && name.ends_with(".so"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+
+    for name in &names {
+        if probe.loaded.iter().any(|loaded| loaded == name) {
+            continue;
+        }
+        if let Err(error) = load_with_dependencies(dir, name, &mut probe.loaded, 0) {
+            probe.failed_to_load.push((name.clone(), error));
+        }
+    }
+
+    // Report the entry libraries separately: those are what the launch depends on.
+    for name in ENTRY_LIBRARIES {
+        let mut entry = LibraryLoad {
+            name: (*name).to_owned(),
+            loaded: probe.loaded.iter().any(|loaded| loaded == name),
+            error: probe
+                .failed_to_load
+                .iter()
+                .find(|(failed, _)| failed == name)
+                .map(|(_, error)| error.clone()),
+            has_entry_symbol: false,
+        };
+        if entry.loaded {
+            if let Ok(handle) = sys::open(&dir.join(name).to_string_lossy()) {
+                entry.has_entry_symbol = sys::sym(handle, ENTRY_SYMBOL).is_some();
+            }
+        }
+        probe.libraries.push(entry);
+    }
+
+    probe
 }
 
 /// Loads each entry library from `dir`, resolving dependencies on demand.
