@@ -120,4 +120,16 @@ public final class Core {
 
     /** Loads the entry libraries and keeps them mapped for the engine. */
     public static native String loadEngineLibraries(String libraryDir);
+
+    /**
+     * Fills the engine's font slots under the game directory.
+     *
+     * <p>The engine reads {@code platform/resource/linux_fonts/*.ttf} for the flat UI and
+     * {@code vr_overlay/fonts/*.ttf} for the VR overlay; a retail Garry's Mod install ships
+     * neither, so every menu label renders blank without this.
+     *
+     * <p>Shape: {@code {"ready":bool,"total":int,"created":[string],"present":[string],
+     * "missing":[string],"failed":[string]}}.
+     */
+    public static native String ensureFonts(String gameDir);
 }

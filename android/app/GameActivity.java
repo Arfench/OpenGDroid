@@ -32,6 +32,7 @@ public final class GameActivity extends SDLActivity {
         // The engine reads its paths from the environment, so this must happen before the SDL
         // thread starts on resume.
         applyEnvironment(sharedRoot);
+        provisionFonts(sharedRoot);
         arguments = buildArguments(sharedRoot);
 
         Log.i(TAG, "GameActivity: " + arguments.length + " аргументов движка");
@@ -77,6 +78,26 @@ public final class GameActivity extends SDLActivity {
             }
         }
         Log.i(TAG, "GameActivity: окружение выставлено");
+    }
+
+    /**
+     * Fills the engine's font slots before the engine starts.
+     *
+     * <p>The engine looks for {@code platform/resource/linux_fonts/*.ttf} and
+     * {@code vr_overlay/fonts/*.ttf}. A retail Garry's Mod install ships neither, and without
+     * them every menu label renders blank while the engine still reports a healthy frame rate —
+     * a silent failure that looks like a rendering bug.
+     *
+     * <p>Failures are logged, not thrown: missing fonts cost legibility, not the launch.
+     */
+    private void provisionFonts(String sharedRoot) {
+        String gameDir = new File(sharedRoot, "garrysmod").getAbsolutePath();
+        try {
+            String json = Core.ensureFonts(gameDir);
+            Log.i(TAG, "GameActivity: шрифты: " + json);
+        } catch (Throwable e) {
+            Log.e(TAG, "GameActivity: подготовка шрифтов не удалась: " + e);
+        }
     }
 
     /** Builds the argument vector the engine receives. */

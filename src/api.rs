@@ -148,6 +148,23 @@ pub fn engine_probe_json(probe: &Probe) -> String {
     )
 }
 
+/// Reports a font-provisioning run as JSON.
+///
+/// Shape: `{"ready":bool,"total":u32,"created":[string],"present":[string],
+/// "missing":[string],"failed":[string]}`. Paths are relative to the game
+/// directory, so the report is stable across installs.
+pub fn fonts_report_json(report: &crate::fonts::FontReport) -> String {
+    format!(
+        "{{\"ready\":{},\"total\":{},\"created\":{},\"present\":{},\"missing\":{},\"failed\":{}}}",
+        report.ready(),
+        report.total(),
+        json_string_array(&report.created),
+        json_string_array(&report.present),
+        json_string_array(&report.missing),
+        json_string_array(&report.failed)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

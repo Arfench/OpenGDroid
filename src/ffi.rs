@@ -305,6 +305,24 @@ pub unsafe extern "C" fn opengdroid_gma_path_allowed(path: *const c_char) -> i32
     i32::from(gma::is_allowed_path(path))
 }
 
+/// Fills the engine's font slots under `game_dir` and reports what happened.
+///
+/// The engine asks for `platform/resource/linux_fonts/*.ttf` and
+/// `vr_overlay/fonts/*.ttf`; a retail install ships neither. Returns JSON:
+/// `{"ready":bool,"total":u32,"created":[string],"present":[string],
+/// "missing":[string],"failed":[string]}`.
+///
+/// # Safety
+/// `game_dir` must be null or a valid NUL-terminated C string.
+#[no_mangle]
+pub unsafe extern "C" fn opengdroid_ensure_fonts(game_dir: *const c_char) -> *mut c_char {
+    let Some(game_dir) = (unsafe { cstr_to_str(game_dir) }) else {
+        return std::ptr::null_mut();
+    };
+    let report = crate::fonts::ensure(Path::new(game_dir));
+    to_c_string(&api::fonts_report_json(&report))
+}
+
 /// # Safety
 /// `ptr` must be null or a valid NUL-terminated C string.
 unsafe fn cstr_to_str<'a>(ptr: *const c_char) -> Option<&'a str> {

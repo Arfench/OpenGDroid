@@ -7,6 +7,7 @@
 pub mod api;
 pub mod engine;
 pub mod ffi;
+pub mod fonts;
 pub mod gma;
 pub mod jni_bridge;
 pub mod launch;

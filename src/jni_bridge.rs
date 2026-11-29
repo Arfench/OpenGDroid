@@ -15,6 +15,7 @@ use jni::JNIEnv;
 
 use crate::api;
 use crate::engine;
+use crate::fonts;
 use crate::gma;
 use crate::launch::{self, Extras, Mode, Renderer};
 use crate::launch_plan::{self, Request};
@@ -349,6 +350,30 @@ pub extern "system" fn Java_com_opengdroid_core_Core_launchEnv<'local>(
         .collect::<Vec<_>>()
         .join("\n");
     to_jstring(&mut env, &lines)
+}
+
+/// Fills the engine's font slots under the game directory.
+///
+/// The engine reads `platform/resource/linux_fonts/*.ttf` for the flat UI and
+/// `vr_overlay/fonts/*.ttf` for the VR overlay. A retail Garry's Mod install
+/// ships neither — the desktop build used the system font stack — so without
+/// this every menu label renders blank while the engine still reports a healthy
+/// frame rate.
+///
+/// Returns JSON: `{"ready":bool,"total":u32,"created":[string],
+/// "present":[string],"missing":[string],"failed":[string]}`, with paths
+/// relative to `game_dir`.
+#[no_mangle]
+pub extern "system" fn Java_com_opengdroid_core_Core_ensureFonts<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    game_dir: JString<'local>,
+) -> jstring {
+    let Some(game_dir) = read_string(&mut env, &game_dir) else {
+        return std::ptr::null_mut();
+    };
+    let report = fonts::ensure(Path::new(&game_dir));
+    to_jstring(&mut env, &api::fonts_report_json(&report))
 }
 
 /// Loads the entry libraries and keeps them mapped, so SDL can use them.
