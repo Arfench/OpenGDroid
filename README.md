@@ -6,16 +6,27 @@ launcher — the unofficial Source-engine / Garry's Mod port for Android.
 The goal is a clean-room Rust core with an Android front-end, built as an APK, that keeps
 compatibility with the existing GDroid content layout and launch arguments.
 
-## Status
+**Current state: the engine runs on a real device, renders the Garry's Mod main menu and plays a
+map (`gm_construct`, sandbox gamemode) at ~60 fps.**
 
-The Rust core is functional and unit-tested, and the Android front-end runs the engine to a
-rendered main menu on a real device.
+Русская версия — в разделе [Русский](#русский) ниже.
 
-| Module | What it does | Status |
-|---|---|---|
-| `storage` | Resolves game-content paths on external storage, mirroring GDroid's search order | done, tested |
-| `launch` | Builds the Source engine command line (renderer, resolution, heap, user extras) | done, tested |
-| `localize` | Parses Source localization tables, **including UTF-16LE** | done, tested |
+---
+
+# English
+
+## What works today
+
+| Area | State |
+|---|---|
+| Rust core (`storage`, `launch`, `localize`, `renderer`, `gma`, `engine`) | done, 64 host tests, clippy clean |
+| Android APK (aapt2 + d8 + apksigner, no Gradle) | builds and installs |
+| Engine start on device | menu renders, map loads, gameplay runs |
+| Frame capture for visual checks | works via `PixelCopy` broadcast |
+
+Verified on a Samsung SM-S711B (Android 14, arm64-v8a, Mali-G76): `gm_construct` loads in
+23.4 s from process start, the `sandbox` gamemode initialises in both realms, and the
+first-person view holds 59.8 fps.
 
 ## Why this exists
 
@@ -38,19 +49,179 @@ addresses by design:
 
 ```
 src/
-  lib.rs        crate root, version
-  storage.rs    external-storage path resolution
-  launch.rs     engine argument + config generation
-  localize.rs   localization parsing with encoding detection
-  renderer.rs   Vulkan/GLES selection with crash-marker fallback
-  gma.rs        Garry's Mod addon archive parsing + content whitelist
-  ffi.rs        C ABI surface for the Android layer
+  lib.rs         crate root, version
+  storage.rs     external-storage path resolution
+  launch.rs      engine argument + config generation
+  launch_plan.rs the full launch contract: env vars, argv, readiness check
+  engine.rs      dlopen of the entry libraries, dependency warm-up
+  fonts.rs       fills the engine's font slots from the game's own Roboto
+  renderer.rs    Vulkan/GLES selection with crash-marker fallback
+  localize.rs    localization parsing with encoding detection
+  gma.rs         Garry's Mod addon archive parsing + content whitelist
+  jni_bridge.rs  JNI surface for the Android layer
+  ffi.rs         C ABI surface
+  api.rs         shared entry points used by both bridges
+android/
+  build.sh           APK assembly: aapt2 + javac + d8 + zipalign + apksigner
+  README.md          build environment, runtime asset step, install/run, capture
+  app/
+    MainActivity.java  diagnostic screen: content root, command line, renderer, launch button
+    GameActivity.java  hosts the engine: env, fonts, runtime package, surface sizing, capture
+  Core.java          JNI declarations for libopengdroid.so
+  sdl/               SDL Java layer sources (compile-time only)
+  sdl-smali/         the same layer as bytecode, dexed into classes2.dex
 .cargo/
-  config.toml   Android cross-compilation (NDK clang)
+  config.toml    Android cross-compilation (NDK clang)
 tests/
   device_smoke.c     on-device smoke test for the built .so
   device_real_file.c parses a real UTF-16LE table from the device
   device_features.c  renderer selection + GMA parsing on device
+```
+
+## What was built, in order
+
+### 1. Rust core
+
+- `storage` — resolves the content root the way GDroid does (`/sdcard/srceng`, `Download/srceng`,
+  emulator shared folders, then the directory that actually holds a game), and prefers a
+  directory that really contains `garrysmod/gameinfo.txt` over an empty `srceng` stub.
+- `launch` — builds the engine command line: `-game`, `-steam`, `-nouserclip`, `-novid`,
+  `-hushasserts`, `-mobile`, `-heapsize`, `-fullscreen`, `-w`/`-h`, `+exec android_settings.cfg`,
+  then user extras last so they can override defaults.
+- `localize` — parses Source localization tables and **handles the UTF-16LE BOM** the original
+  launcher ignores.
+- `renderer` — Vulkan/GLES selection as a type, with the original's crash-marker protocol so a
+  Vulkan crash falls back to GLES on the next launch instead of looping.
+- `gma` — Garry's Mod addon archive parsing plus a content whitelist that rejects engine
+  libraries and path traversal.
+- `launch_plan` — the full contract the engine is started with: the fifteen environment
+  variables the original launcher sets (`APP_DATA_PATH`, `VALVE_GAME_PATH`, `APP_LIB_PATH`,
+  `APP_MOD_LIB`, `SOURCEVR_GAME`, `SOURCE_GAME`, `SOURCEVR_SHARED_CONTENT_PATH`,
+  `SOURCEVR_WRITE_GAME_PATH`, `EXTRAS_VPK_PATH`, `LANG`, `SDL_ANDROID_TRAP_BACK_BUTTON`,
+  `GMOD_FLAT_VULKAN_CACHE`, `GMOD_FLAT_TEXTURE_CACHE`, `TMPDIR`, `SQLITE_TMPDIR`), the argument
+  vector, and a readiness check that names what is missing instead of failing silently.
+
+### 2. Cross-build and native loading
+
+- Android cross-build for `aarch64-linux-android` and `armv7-linux-androideabi` via NDK r27c.
+  `.cargo/config.toml` invokes `clang.exe` directly with an explicit `--target`/`--sysroot`,
+  because the NDK's `*.cmd` wrappers mangle linker arguments on Windows.
+- `engine` — the entry libraries are really loaded with `dlopen`, and bionic's
+  first-missing-dependency errors are resolved by mapping the named dependency with
+  `RTLD_GLOBAL` and retrying.
+- `engine::warm_directory` — every `lib*.so` in the engine directory is mapped up front, so the
+  engine's own later `dlopen("libengine.so")` by soname resolves its `DT_NEEDED` from what is
+  already resident.
+
+### 3. Android front-end
+
+- APK is assembled by `android/build.sh` — aapt2, javac, d8, zipalign, apksigner. No Gradle.
+  The SDL Java layer is taken as bytecode (`sdl-smali`) from the original APK and dexed into
+  `classes2.dex`, because the build-tools d8 in use crashes on anonymous classes compiled by a
+  modern javac.
+- `MainActivity` — diagnostic screen: content root, engine command line, renderer decision,
+  addon counts, launch plan; buttons to refresh, write `android_settings.cfg` and start the
+  engine.
+- `GameActivity` — separate activity on purpose: entering the engine hands the surface and the
+  main loop to SDL, so a failure there must not take the diagnostic screen with it. It sets the
+  environment, provisions fonts, unpacks the runtime package, sizes the surface and calls
+  `LauncherMainAndroid`.
+- Engine libraries are **not bundled**: they are loaded from the installed GDroid package
+  (`com.gmodvr.flat`) by absolute path, which is why `QUERY_ALL_PACKAGES` and a `<queries>` entry
+  are declared.
+
+### 4. Fonts
+
+The engine looks for `platform/resource/linux_fonts/*.ttf` and `vr_overlay/fonts/*.ttf`. A retail
+Garry's Mod install ships neither — the desktop build used the system font stack, so those files
+never entered the distribution. On Android there is no such fallback, and the failure is silent:
+healthy fps, every menu label blank.
+
+`src/fonts.rs` fills all 15 slots (5 names × 3 directories) from
+`garrysmod/resource/fonts/Roboto-*.ttf`, falling back to `/system/fonts/Roboto-*.ttf` and
+`/system/fonts/DroidSans*.ttf`.
+
+### 5. The black screen: two faults
+
+The engine started, loaded all 35 libraries, reported a healthy 59 fps — and the screen showed a
+black frame with a cursor. Two independent causes, both of which looked like a working engine.
+
+**a) The surface was never sized to the video mode.** `liblauncher.so` calls back into Java
+through JNI:
+
+```java
+public static void engineVideoMode(int width, int height)
+```
+
+`GameActivity` did not have that method. The engine logged `ANDROID_FLAT_PRESENT: engine video
+mode 1280x720; launcher could not be told`, kept the EGL surface at the full window size
+(2164x864) and drew 1280x720 into a corner. Only the first frame reached the compositor, so the
+screen froze on it.
+
+The fix implements the callback and mirrors the original's `WindowBuffer.fixedSize` logic: if the
+engine's video mode is smaller than the display, pin the SurfaceView buffer to the mode and let
+the compositor scale it. The buffer is also pinned in `onCreate`, before the SDL thread starts,
+because the callback only arrives once the engine is already running — by then the EGL surface
+exists at the wrong size.
+
+Result: `SDL window 2280x1080, EGL surface 1280x720; presenting to the surface size`.
+
+**b) The runtime package was missing.** The engine mounts `EXTRAS_VPK_PATH` as an extra GAME
+search path and takes a Lua root from `<path>/lua`. The launcher pointed at `files/runtime.zip`,
+which never existed. The menu Lua realm then came up with **three** roots instead of four:
+
+```
+[GLua] 3 Lua roots:                         [GLua] 4 Lua roots:
+  .../garrysmod/addons/.../lua/               .../garrysmod/addons/.../lua/
+  .../garrysmod/lua/                          .../garrysmod/lua/
+  .../garrysmod/gamemodes/                    .../garrysmod/gamemodes/
+                                              .../files/runtime/lua/     <- missing
+[GModMenu] Menu realm initialized successfully.   (identical - the failure is silent)
+```
+
+The menu initialised, reported success and rendered nothing.
+
+The fix ships `assets/runtime.zip` (18 MB: `lua/`, `materials/`, `shaders/`, `platform/`,
+`vr_overlay/`) plus `assets/runtime.sha256` inside the APK, verifies the archive against that
+hash and unpacks it into `filesDir/runtime`, which is handed to the engine as `EXTRAS_VPK_PATH`.
+`aapt2 link -A assets` packs the files.
+
+### 6. Launching a map, and capturing frames
+
+- `GameActivity` used to pass an empty extras string, so the engine could only ever reach the
+  main menu. Arguments now come from an `extras` intent extra, falling back to the `launch_args`
+  preference. `MainActivity` forwards its own extra, and an `autostart` boolean skips the button
+  press:
+
+  ```bash
+  adb shell am start -n com.opengdroid.app/.MainActivity \
+      --ez autostart true --es extras "+map gm_construct"
+  ```
+
+  `GameActivity` is not exported — it cannot be targeted directly, and that blocking is what
+  keeps the engine surface off other apps.
+
+- `adb screencap` returns a black frame for the engine window: the buffer goes to a DEVICE
+  composition plane that compositor-side capture does not read. `GameActivity` answers the
+  `com.opengdroid.app.CAPTURE` broadcast instead and reads the surface buffer directly with
+  `PixelCopy`, writing one frame to `Android/data/com.opengdroid.app/files/engine-frame.png`.
+  Two identical `md5sum`s were what proved the screen really was frozen and not just a capture
+  artefact.
+
+## Verified on device
+
+Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
+
+```
+Vulkan: 1.1+ (4198400)          renderer: {"vulkan":false,"notice":null}
+35 engine libraries loaded      LauncherMainAndroid found
+fonts: ready, 15/15 present     runtime unpacked, 286 files
+SDL window 2280x1080, EGL surface 1280x720
+[GLua] 4 Lua roots (incl. files/runtime/lua)
+[GModMenu] Menu realm initialized successfully     -> main menu renders
+gm_construct.bsp, gamemode sandbox
+[loadtime] LOAD TOTAL (map->first frame) 23396 ms
+FLAT_FRAMES: 59.8 fps, frame p50 17.0 ms, work p50 8.5 ms
 ```
 
 ## C ABI
@@ -75,30 +246,37 @@ through JNI or directly from C:
 All strings cross the boundary as NUL-terminated UTF-8. `renderer` is `1` for Vulkan, anything
 else for OpenGL ES.
 
-## Verified on device
-
-Built for `aarch64-linux-android` and `armv7-linux-androideabi` with NDK r27c, then loaded on a
-Samsung SM-S711B (Android 14, arm64-v8a). `tests/device_smoke.c` dlopen'd the library and checked
-every function; all assertions passed, including:
-
-```
-root = /storage/emulated/0/srceng
-args = -game garrysmod -steam ... -w 1520 -h 720 +exec android_settings.cfg -sourcevr_native_vulkan +map gm_construct
-lookup(A) = Alpha          # from a UTF-16LE table the original launcher parses as zero entries
-RESULT: ALL PASS
-```
-
 ## Building
 
-Requirements: Rust stable, Android NDK, `aarch64-linux-android` / `armv7-linux-androideabi` targets.
+Requirements: Rust stable with the Android targets, NDK r27c, JDK 21, build-tools, an
+`android.jar`, and a smali jar.
 
 ```bash
 rustup target add aarch64-linux-android armv7-linux-androideabi
-cargo test                     # host tests
+cargo test                      # host tests
 cargo build --release --target aarch64-linux-android
 ```
 
-Adjust the NDK paths in `.cargo/config.toml` to your installation.
+The APK needs the engine's runtime package, which is not tracked in this repository:
+
+```bash
+mkdir -p android/assets
+unzip -j -o "GDroid-0.1.31.apk" "assets/runtime.zip" "assets/runtime.sha256" -d android/assets
+sha256sum android/assets/runtime.zip   # must equal the content of runtime.sha256
+```
+
+Then:
+
+```bash
+export JAVA_HOME=...            # JDK 21
+export ANDROID_JAR=.../android.jar
+export BUILD_TOOLS=.../build-tools/android-13
+export NDK_BIN=.../ndk/toolchains/llvm/prebuilt/<host>/bin
+export SMALI_JAR=.../smali.jar
+cd android && bash build.sh     # -> android/build/app-signed.apk
+```
+
+Full details, including the display-2 caveat on DeX, are in [android/README.md](android/README.md).
 
 ## Testing
 
@@ -106,15 +284,16 @@ Adjust the NDK paths in `.cargo/config.toml` to your installation.
 cargo test
 ```
 
-Unit tests cover BOM detection, UTF-16LE decoding (including the case the original launcher
-fails), argument assembly, renderer token detection, extras parsing, and path resolution.
+64 host tests cover BOM detection, UTF-16LE decoding (including the case the original launcher
+fails), argument assembly, renderer token detection, extras parsing, heap clamping, environment
+assembly and path resolution.
 
 ## Compatibility notes
 
 Content layout matches GDroid, so an existing install keeps working:
 
 - Content root: first existing of `/sdcard/srceng`, `Download/srceng`, emulator shared folders.
-- Game content is often a symlink: `<app files>/custom-content-garrysmod` →
+- Game content is often a symlink: `<app files>/custom-content-garrysmod` ->
   `/sdcard/Download/Garry's Mod`.
 - Launch arguments are read from the `launch_args` setting and passed through verbatim, so
   `+map`, `+connect` and `-sourcevr_native_vulkan` behave as before.
@@ -123,47 +302,381 @@ Content layout matches GDroid, so an existing install keeps working:
 
 ### Done
 
-- Rust core: `storage`, `launch`, `launch_plan`, `engine`, `localize` (UTF-16LE fixed), `renderer`, `gma` — 60 host tests, clippy clean with `-D warnings`.
-- Android cross-build for `aarch64-linux-android` and `armv7-linux-androideabi` via NDK r27c.
-- C ABI with 13 exported functions, verified on SM-S711B (Android 14, arm64-v8a): all assertions pass.
-- JNI bridge (`src/jni_bridge.rs` → `com.opengdroid.core.Core`), verified on device via `app_process`.
-- Minimal Android app built and installed: shows content root, engine command line, renderer decision, addon counts and the launch plan; writes `android_settings.cfg` into the real game folder.
-- `storage` prefers a directory that actually contains a game (`garrysmod/gameinfo.txt`) over an empty `srceng` stub, so `Download/Garry's Mod` is found.
-- `renderer`: Vulkan/GLES selection with crash-marker fallback matches the original protocol.
-- `gma`: addon archive parsing plus content whitelist (engine libraries and traversal rejected).
-- `launch_plan`: the full contract the engine is started with — the fifteen environment variables the original launcher sets (`APP_DATA_PATH`, `APP_LIB_PATH`, `SOURCEVR_GAME`, `EXTRAS_VPK_PATH`, cache and TMPDIR variables), the argument vector, and a readiness check that names what is missing instead of failing silently.
-- `engine`: the entry libraries are actually loaded with `dlopen`, and bionic's first-missing-dependency errors are resolved by mapping the named dependency with `RTLD_GLOBAL` and retrying. Verified on device: both entry libraries load and `LauncherMainAndroid` is found.
-- `engine::warm_directory`: every `lib*.so` in the engine directory is mapped up front, so the engine's own later `dlopen("libengine.so")` by soname resolves its `DT_NEEDED` from what is already resident.
-- Dedicated game activity (`android/app/GameActivity.java`): loads the engine libraries from the installed GDroid directory, registers the entry libraries with the class loader via `System.load`, and calls `LauncherMainAndroid`. Verified on device: SDL creates the surface, reports `Running main function LauncherMainAndroid`, sets landscape and enters its main loop.
-- The engine runs to a rendered main menu. Two faults had to be fixed to get there, both of which looked like a healthy engine:
-  - `GameActivity.engineVideoMode(int, int)` — the callback `liblauncher.so` makes through JNI when the engine picks a video mode. Missing, the engine logged `launcher could not be told`, kept the EGL surface at the full window size and drew 1280x720 into a corner; only the first frame reached the compositor. The surface buffer is now pinned to the video mode, both from the callback and in `onCreate` before SDL starts.
-  - The engine's runtime package (`assets/runtime.zip`: `lua/`, `materials/`, `shaders/`) is shipped in the APK, verified against `assets/runtime.sha256` and unpacked into `filesDir/runtime`, which is handed to the engine as `EXTRAS_VPK_PATH`. Without it the menu Lua realm loaded three roots instead of four and rendered nothing while reporting `[GModMenu] Menu realm initialized successfully`.
-- Frame capture for visual checks: `GameActivity` answers the `com.opengdroid.app.CAPTURE` broadcast by dumping one frame of the engine surface with `PixelCopy` to `Android/data/com.opengdroid.app/files/engine-frame.png`. `adb screencap` returns a black frame for this window because the engine's buffer goes to a DEVICE composition plane.
-
-### In progress
-
-- Entering a map and gameplay. The menu renders and the engine holds 59 fps, but the game itself has not been started from this launcher yet.
+- Rust core with 64 host tests, clippy clean with `-D warnings`.
+- Android cross-build for both targets via NDK r27c.
+- C ABI with 13 exported functions, verified on device.
+- JNI bridge (`src/jni_bridge.rs` -> `com.opengdroid.core.Core`), verified via `app_process`.
+- APK built, installed, layout and launch plan shown on screen.
+- Engine libraries loaded from the installed GDroid package, entry symbol resolved.
+- Font slots filled so menu text is legible.
+- Surface pinned to the engine video mode; runtime package shipped, verified and unpacked.
+- Main menu renders; `gm_construct` loads and gameplay runs at ~60 fps.
+- Frame capture over a broadcast for visual checks.
 
 ### Not done
 
-- No settings UI for launch arguments, resolution or heap size (values are fixed in `MainActivity`).
+- No settings UI for launch arguments, resolution or heap size (values are fixed in
+  `MainActivity`, or passed through the `extras` intent extra).
 - No localization UI: `localize` is exposed and tested, but no screen reads the tables yet.
 - `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
-- No Gradle project: the APK is assembled by `android/build.sh` (aapt2 + d8 + apksigner).
 - No addon management UI; `gma` is reachable only through the native API.
-- Engine libraries are used from the installed GDroid package rather than bundled; a standalone build needs its own copy of them.
+- Engine libraries are borrowed from the installed GDroid package; a standalone build needs its
+  own copy of them.
 - Steam integration stays an explicit boundary, as in the original.
+- No Gradle project: the APK is assembled by `android/build.sh`.
 
 ### Plans
 
-1. Start a map from the launcher (`+map gm_construct`) and verify gameplay, not just the menu.
-2. Settings screen: launch arguments, resolution, heap size, renderer — persisted and fed into the plan.
-3. Localization UI backed by `localize`, so translated strings appear (the original bug this project fixes).
-4. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
-5. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
-6. Verify the `armv7` `.so` on a 32-bit device or emulator.
-7. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
+1. Settings screen: launch arguments, resolution, heap size, renderer — persisted and fed into
+   the plan.
+2. Localization UI backed by `localize`, so translated strings appear (the original bug this
+   project fixes).
+3. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
+4. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
+5. Verify the `armv7` `.so` on a 32-bit device or emulator.
+6. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+---
+
+# Русский
+
+Открытая реализация лаунчера [GDroid](https://github.com/tinsarfal/GDroid) на Rust —
+неофициального Android-порта Source-движка / Garry's Mod.
+
+Цель — чистое ядро на Rust и Android-фронтенд, собираемые в APK, с сохранением совместимости
+с раскладкой контента GDroid и его аргументами запуска.
+
+**Текущее состояние: движок работает на реальном устройстве, рисует главное меню Garry's Mod
+и играет карту (`gm_construct`, режим sandbox) на ~60 fps.**
+
+## Что работает сейчас
+
+| Область | Состояние |
+|---|---|
+| Ядро на Rust (`storage`, `launch`, `localize`, `renderer`, `gma`, `engine`) | готово, 64 теста, clippy чистый |
+| Android APK (aapt2 + d8 + apksigner, без Gradle) | собирается и ставится |
+| Запуск движка на устройстве | меню рисуется, карта грузится, геймплей идёт |
+| Захват кадра для визуальной проверки | работает через broadcast и `PixelCopy` |
+
+Проверено на Samsung SM-S711B (Android 14, arm64-v8a, Mali-G76): `gm_construct` грузится за
+23,4 с от старта процесса, режим `sandbox` поднимается в обоих realm'ах, вид от первого лица
+держит 59,8 fps.
+
+## Зачем это нужно
+
+Анализ оригинальной сборки 0.1.31 выявил конкретные исправимые дефекты, которые проект
+устраняет по своей архитектуре:
+
+1. **Локализация сломана.** Все файлы `*_english.txt` — в UTF-16LE, а парсер читает их как
+   UTF-8, поэтому все 11 таблиц загружаются с нулём строк. `localize` определяет BOM и
+   декодирует правильно, так что переведённые строки действительно появляются.
+2. **Рендерер выбирается вручную.** Vulkan включается только если пользователь впишет
+   `-sourcevr_native_vulkan` в аргументы запуска. Здесь выбор смоделирован в системе типов
+   (`Renderer`) и может определяться автоматически по возможностям устройства.
+3. **C-API Steam — заглушка.** `libsteam_api.so` в оригинале — шим на 8,9 КБ; настоящая
+   аутентификация живёт в Java-слое. Проект сохраняет эту границу явной, а не делает вид, что
+   C-API работает.
+4. **Политика хранилища молча блокирует запись.** Пути вроде `cfg/touch.cfg` отвергаются в
+   рантайме. `storage` централизует разрешение путей, чтобы такие случаи решались в одном месте.
+
+## Раскладка
+
+```
+src/
+  lib.rs         корень крейта, версия
+  storage.rs     разрешение путей на внешнем хранилище
+  launch.rs      аргументы движка + генерация конфига
+  launch_plan.rs полный контракт запуска: переменные окружения, argv, проверка готовности
+  engine.rs      dlopen входных библиотек, прогрев зависимостей
+  fonts.rs       заполнение слотов шрифтов из Roboto самой игры
+  renderer.rs    выбор Vulkan/GLES с откатом по маркеру падения
+  localize.rs    парсинг локализации с определением кодировки
+  gma.rs         разбор архивов аддонов + белый список контента
+  jni_bridge.rs  JNI-слой для Android
+  ffi.rs         C ABI
+  api.rs         общие точки входа для обоих мостов
+android/
+  build.sh           сборка APK: aapt2 + javac + d8 + zipalign + apksigner
+  README.md          окружение сборки, шаг с runtime-ассетами, установка/запуск, захват кадра
+  app/
+    MainActivity.java  диагностический экран: корень контента, командная строка, рендерер, кнопка запуска
+    GameActivity.java  хостит движок: окружение, шрифты, runtime-пакет, размер поверхности, захват
+  Core.java          JNI-объявления для libopengdroid.so
+  sdl/               исходники Java-слоя SDL (только для компиляции)
+  sdl-smali/         тот же слой байткодом, в classes2.dex
+.cargo/
+  config.toml    кросс-компиляция под Android (NDK clang)
+tests/
+  device_smoke.c     smoke-тест собранной .so на устройстве
+  device_real_file.c разбор реальной UTF-16LE таблицы с устройства
+  device_features.c  выбор рендерера + разбор GMA на устройстве
+```
+
+## Что было сделано, по шагам
+
+### 1. Ядро на Rust
+
+- `storage` — находит корень контента так же, как GDroid (`/sdcard/srceng`, `Download/srceng`,
+  общие папки эмулятора, затем каталог, где реально лежит игра), и предпочитает каталог
+  с настоящим `garrysmod/gameinfo.txt` пустой заглушке `srceng`.
+- `launch` — строит командную строку движка: `-game`, `-steam`, `-nouserclip`, `-novid`,
+  `-hushasserts`, `-mobile`, `-heapsize`, `-fullscreen`, `-w`/`-h`, `+exec android_settings.cfg`,
+  затем пользовательские дополнения последними, чтобы они могли переопределять умолчания.
+- `localize` — парсит таблицы локализации Source и **обрабатывает BOM UTF-16LE**, который
+  оригинальный лаунчер игнорирует.
+- `renderer` — выбор Vulkan/GLES как тип, с протоколом маркера падения из оригинала: падение
+  Vulkan откатывает на GLES при следующем запуске, вместо бесконечного цикла.
+- `gma` — разбор архивов аддонов Garry's Mod плюс белый список, отвергающий библиотеки движка
+  и выход за пределы каталога.
+- `launch_plan` — полный контракт запуска: пятнадцать переменных окружения, которые ставит
+  оригинальный лаунчер (`APP_DATA_PATH`, `VALVE_GAME_PATH`, `APP_LIB_PATH`, `APP_MOD_LIB`,
+  `SOURCEVR_GAME`, `SOURCE_GAME`, `SOURCEVR_SHARED_CONTENT_PATH`, `SOURCEVR_WRITE_GAME_PATH`,
+  `EXTRAS_VPK_PATH`, `LANG`, `SDL_ANDROID_TRAP_BACK_BUTTON`, `GMOD_FLAT_VULKAN_CACHE`,
+  `GMOD_FLAT_TEXTURE_CACHE`, `TMPDIR`, `SQLITE_TMPDIR`), вектор аргументов и проверка
+  готовности, которая называет недостающее вместо тихого отказа.
+
+### 2. Кросс-сборка и загрузка нативного кода
+
+- Кросс-сборка под `aarch64-linux-android` и `armv7-linux-androideabi` через NDK r27c.
+  `.cargo/config.toml` вызывает `clang.exe` напрямую с явными `--target`/`--sysroot`, потому что
+  обёртки `*.cmd` из NDK ломают аргументы линкера на Windows.
+- `engine` — входные библиотеки действительно загружаются через `dlopen`, а ошибки bionic
+  «первая отсутствующая зависимость» решаются отображением названной зависимости с
+  `RTLD_GLOBAL` и повтором.
+- `engine::warm_directory` — все `lib*.so` в каталоге движка отображаются заранее, чтобы
+  последующий `dlopen("libengine.so")` по soname сам разрешил свои `DT_NEEDED` из уже
+  загруженного.
+
+### 3. Android-фронтенд
+
+- APK собирается `android/build.sh` — aapt2, javac, d8, zipalign, apksigner. Без Gradle.
+  Java-слой SDL берётся байткодом (`sdl-smali`) из оригинального APK и деxaется в
+  `classes2.dex`, потому что используемый d8 из build-tools падает на анонимных классах,
+  собранных современным javac.
+- `MainActivity` — диагностический экран: корень контента, командная строка движка, решение по
+  рендереру, число аддонов, план запуска; кнопки «Обновить», «Записать android_settings.cfg»
+  и «Запустить движок».
+- `GameActivity` — отдельная activity намеренно: вход в движок передаёт поверхность и главный
+  цикл SDL, поэтому сбой там не должен уносить диагностический экран. Она выставляет окружение,
+  готовит шрифты, распаковывает runtime-пакет, задаёт размер поверхности и вызывает
+  `LauncherMainAndroid`.
+- Библиотеки движка **не входят в APK**: они загружаются из установленного пакета GDroid
+  (`com.gmodvr.flat`) по абсолютному пути — поэтому объявлены `QUERY_ALL_PACKAGES` и
+  `<queries>`.
+
+### 4. Шрифты
+
+Движок ищет `platform/resource/linux_fonts/*.ttf` и `vr_overlay/fonts/*.ttf`. Розничная
+установка Garry's Mod их не содержит — десктопная сборка использовала системный стек шрифтов,
+поэтому эти файлы никогда не входили в поставку. На Android такого фолбэка нет, и отказ тихий:
+нормальный fps, все подписи меню пустые.
+
+`src/fonts.rs` заполняет все 15 слотов (5 имён × 3 каталога) из
+`garrysmod/resource/fonts/Roboto-*.ttf`, с откатом на `/system/fonts/Roboto-*.ttf` и
+`/system/fonts/DroidSans*.ttf`.
+
+### 5. Чёрный экран: две причины
+
+Движок запускался, грузил все 35 библиотек, рапортовал здоровые 59 fps — а на экране был
+чёрный кадр с курсором. Две независимые причины, обе выглядели как работающий движок.
+
+**а) Поверхность не подгонялась под видеорежим.** `liblauncher.so` вызывает Java через JNI:
+
+```java
+public static void engineVideoMode(int width, int height)
+```
+
+В `GameActivity` этого метода не было. Движок писал `ANDROID_FLAT_PRESENT: engine video mode
+1280x720; launcher could not be told`, держал EGL-поверхность на полном размере окна
+(2164x864) и рисовал 1280x720 в угол. В композитор попадал только первый кадр — экран на нём
+и застывал.
+
+Исправление реализует колбэк и повторяет логику `WindowBuffer.fixedSize` из оригинала: если
+видеорежим движка меньше экрана, буфер SurfaceView фиксируется на режиме, а масштабирует
+композитор. Буфер также фиксируется в `onCreate`, до старта потока SDL, потому что колбэк
+приходит только когда движок уже работает — к тому моменту EGL-поверхность создана неверного
+размера.
+
+Результат: `SDL window 2280x1080, EGL surface 1280x720; presenting to the surface size`.
+
+**б) Отсутствовал runtime-пакет.** Движок монтирует `EXTRAS_VPK_PATH` как дополнительный
+GAME-путь поиска и берёт из `<path>/lua` один из Lua-корней. Лаунчер указывал на
+`files/runtime.zip`, которого не существовало. Lua-realm меню поднимался с **тремя** корнями
+вместо четырёх:
+
+```
+[GLua] 3 Lua roots:                         [GLua] 4 Lua roots:
+  .../garrysmod/addons/.../lua/               .../garrysmod/addons/.../lua/
+  .../garrysmod/lua/                          .../garrysmod/lua/
+  .../garrysmod/gamemodes/                    .../garrysmod/gamemodes/
+                                              .../files/runtime/lua/     <- не хватало
+[GModMenu] Menu realm initialized successfully.   (то же самое - отказ тихий)
+```
+
+Меню инициализировалось, сообщало об успехе и не рисовало ничего.
+
+Исправление: `assets/runtime.zip` (18 МБ: `lua/`, `materials/`, `shaders/`, `platform/`,
+`vr_overlay/`) вместе с `assets/runtime.sha256` кладётся в APK, архив проверяется по этому
+хешу и распаковывается в `filesDir/runtime`, который передаётся движку как `EXTRAS_VPK_PATH`.
+Упаковку делает `aapt2 link -A assets`.
+
+### 6. Запуск карты и захват кадров
+
+- `GameActivity` раньше передавала пустую строку extras, поэтому движок мог дойти только до
+  главного меню. Теперь аргументы берутся из intent-extra `extras` с откатом на настройку
+  `launch_args`. `MainActivity` пробрасывает свой extra, а булев `autostart` избавляет от
+  нажатия кнопки:
+
+  ```bash
+  adb shell am start -n com.opengdroid.app/.MainActivity \
+      --ez autostart true --es extras "+map gm_construct"
+  ```
+
+  `GameActivity` не экспортирована — напрямую её не запустить, и это блокирование как раз
+  удерживает поверхность движка от других приложений.
+
+- `adb screencap` отдаёт чёрный кадр для окна движка: буфер уходит на DEVICE-плоскость
+  композитора, которую захват со стороны композитора не читает. `GameActivity` вместо этого
+  отвечает на broadcast `com.opengdroid.app.CAPTURE` и читает буфер поверхности напрямую через
+  `PixelCopy`, записывая один кадр в `Android/data/com.opengdroid.app/files/engine-frame.png`.
+  Именно два одинаковых `md5sum` доказали, что экран действительно застыл, а не что это
+  артефакт захвата.
+
+## Проверено на устройстве
+
+Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
+
+```
+Vulkan: 1.1+ (4198400)          рендерер: {"vulkan":false,"notice":null}
+загружено 35 библиотек движка   LauncherMainAndroid найден
+шрифты: готово, 15/15           runtime распакован, 286 файлов
+SDL window 2280x1080, EGL surface 1280x720
+[GLua] 4 Lua roots (включая files/runtime/lua)
+[GModMenu] Menu realm initialized successfully     -> главное меню рисуется
+gm_construct.bsp, режим sandbox
+[loadtime] LOAD TOTAL (map->first frame) 23396 ms
+FLAT_FRAMES: 59.8 fps, кадр p50 17.0 мс, работа p50 8.5 мс
+```
+
+## C ABI
+
+Библиотека собирается как `cdylib` с небольшим C-интерфейсом, чтобы Android-фронтенд мог
+вызывать её через JNI или напрямую из C:
+
+| Функция | Назначение |
+|---|---|
+| `opengdroid_version()` | Статическая строка версии (не освобождать) |
+| `opengdroid_shared_root(external_root)` | Найденный корень контента, освобождает вызывающий |
+| `opengdroid_build_args(game_dir, w, h, fullscreen, heap_mb, renderer, extras)` | Командная строка движка, освобождает вызывающий |
+| `opengdroid_localization_count(bytes, len)` | Число записей, `-1` при ошибке декодирования |
+| `opengdroid_localization_lookup(bytes, len, key)` | Значение по ключу, освобождает вызывающий, null если нет |
+| `opengdroid_renderer_launch(files_dir, requested, device_version)` | JSON `{"vulkan":bool,"notice":...}`, освобождает вызывающий |
+| `opengdroid_renderer_clear(files_dir)` | Сбрасывает маркер отката: `0` ok, `-1` плохой аргумент, `-2` I/O |
+| `opengdroid_gma_count(bytes, len)` | Файлов в `.gma`, `-1` если это не простой архив |
+| `opengdroid_gma_info(bytes, len)` | JSON-метаданные, включая счётчики принятых и отвергнутых |
+| `opengdroid_gma_path_allowed(path)` | `1` разрешён, `0` отвергнут, `-1` плохой аргумент |
+| `opengdroid_string_free(ptr)` | Освобождает любую строку выше |
+
+Все строки пересекают границу как UTF-8 с завершающим NUL. `renderer` равен `1` для Vulkan,
+любое другое значение — OpenGL ES.
+
+## Сборка
+
+Требуется: Rust stable с Android-таргетами, NDK r27c, JDK 21, build-tools, `android.jar`
+и jar для smali.
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi
+cargo test                      # тесты на хосте
+cargo build --release --target aarch64-linux-android
+```
+
+APK нужен runtime-пакет движка, который не хранится в этом репозитории:
+
+```bash
+mkdir -p android/assets
+unzip -j -o "GDroid-0.1.31.apk" "assets/runtime.zip" "assets/runtime.sha256" -d android/assets
+sha256sum android/assets/runtime.zip   # должен совпасть с содержимым runtime.sha256
+```
+
+Затем:
+
+```bash
+export JAVA_HOME=...            # JDK 21
+export ANDROID_JAR=.../android.jar
+export BUILD_TOOLS=.../build-tools/android-13
+export NDK_BIN=.../ndk/toolchains/llvm/prebuilt/<host>/bin
+export SMALI_JAR=.../smali.jar
+cd android && bash build.sh     # -> android/build/app-signed.apk
+```
+
+Подробности, включая особенность дисплея 2 на DeX, — в [android/README.md](android/README.md).
+
+## Тесты
+
+```bash
+cargo test
+```
+
+64 теста на хосте покрывают определение BOM, декодирование UTF-16LE (включая случай, на
+котором падает оригинальный лаунчер), сборку аргументов, определение токена рендерера, разбор
+extras, ограничение heap, сборку окружения и разрешение путей.
+
+## Заметки о совместимости
+
+Раскладка контента совпадает с GDroid, поэтому существующая установка продолжает работать:
+
+- Корень контента: первый существующий из `/sdcard/srceng`, `Download/srceng`, общих папок
+  эмулятора.
+- Контент игры часто симлинк: `<app files>/custom-content-garrysmod` ->
+  `/sdcard/Download/Garry's Mod`.
+- Аргументы запуска читаются из настройки `launch_args` и передаются дословно, поэтому `+map`,
+  `+connect` и `-sourcevr_native_vulkan` работают как раньше.
+
+## План
+
+### Готово
+
+- Ядро на Rust, 64 теста, clippy чистый с `-D warnings`.
+- Кросс-сборка под оба таргета через NDK r27c.
+- C ABI с 13 экспортируемыми функциями, проверено на устройстве.
+- JNI-мост (`src/jni_bridge.rs` -> `com.opengdroid.core.Core`), проверено через `app_process`.
+- APK собран, установлен, раскладка и план запуска видны на экране.
+- Библиотеки движка загружаются из установленного пакета GDroid, входной символ найден.
+- Слоты шрифтов заполнены, текст меню читается.
+- Поверхность зафиксирована под видеорежим; runtime-пакет вложен в APK, проверяется и
+  распаковывается.
+- Главное меню рисуется; `gm_construct` грузится, геймплей идёт на ~60 fps.
+- Захват кадра по broadcast для визуальных проверок.
+
+### Не сделано
+
+- Нет экрана настроек аргументов запуска, разрешения и heap (значения зашиты в
+  `MainActivity` либо передаются через intent-extra `extras`).
+- Нет экрана локализации: `localize` доступен и протестирован, но ни один экран не читает
+  таблицы.
+- Сборка `armv7` не проверена на железе — на устройстве загружалась только arm64 `.so`.
+- Нет управления аддонами; `gma` доступен только через нативный API.
+- Библиотеки движка берутся из установленного пакета GDroid; автономной сборке нужна своя
+  копия.
+- Интеграция со Steam остаётся явной границей, как и в оригинале.
+- Нет проекта Gradle: APK собирается `android/build.sh`.
+
+### Планы
+
+1. Экран настроек: аргументы запуска, разрешение, heap, рендерер — с сохранением и передачей
+   в план.
+2. Экран локализации на базе `localize`, чтобы переведённые строки появлялись (тот самый
+   дефект оригинала, который проект исправляет).
+3. Экран управления аддонами на базе разбора `gma` (список, проверка, включение/отключение).
+4. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
+5. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
+6. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE).
