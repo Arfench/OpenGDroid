@@ -413,11 +413,31 @@ public final class GameActivity extends SDLActivity
     private String[] buildArguments(String sharedRoot) {
         int width = 1280;
         int height = 720;
-        String args = Core.launchArgsLines(sharedRoot, width, height, true, 1024, 0, "");
+        String args = Core.launchArgsLines(sharedRoot, width, height, true, 1024, 0, launchExtras());
         if (args == null || args.isEmpty()) {
             return new String[0];
         }
         return args.split("\n");
+    }
+
+    /**
+     * User launch arguments, appended after the defaults.
+     *
+     * <p>An intent extra wins over the stored preference, so a map can be started from adb without
+     * touching the launcher UI: {@code am start --es extras "+map gm_construct"}.
+     */
+    private String launchExtras() {
+        String fromIntent = getIntent() == null ? null : getIntent().getStringExtra("extras");
+        if (fromIntent != null && !fromIntent.trim().isEmpty()) {
+            Log.i(TAG, "GameActivity: аргументы из intent: " + fromIntent);
+            return fromIntent;
+        }
+        String stored = getSharedPreferences("settings", 0).getString("launch_args", "");
+        if (stored != null && !stored.trim().isEmpty()) {
+            Log.i(TAG, "GameActivity: аргументы из настроек: " + stored);
+            return stored;
+        }
+        return "";
     }
 
     /**

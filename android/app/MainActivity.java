@@ -80,6 +80,14 @@ public final class MainActivity extends Activity {
         }
 
         runChecks();
+
+        // Unattended start for scripted checks:
+        // am start -n com.opengdroid.app/.MainActivity --ez autostart true --es extras "+map gm_construct"
+        if (getIntent() != null && getIntent().getBooleanExtra("autostart", false)) {
+            say("Автозапуск движка по флагу intent");
+            render();
+            startEngine();
+        }
     }
 
     @Override
@@ -277,7 +285,15 @@ public final class MainActivity extends Activity {
         say("Запуск движка: открываю GameActivity");
         render();
         try {
-            startActivity(new android.content.Intent(this, GameActivity.class));
+            android.content.Intent intent = new android.content.Intent(this, GameActivity.class);
+            // Forward launch arguments so a map can be started from adb:
+            // am start -n com.opengdroid.app/.MainActivity --es extras "+map gm_construct"
+            // --ez autostart true
+            String extras = getIntent() == null ? null : getIntent().getStringExtra("extras");
+            if (extras != null && !extras.trim().isEmpty()) {
+                intent.putExtra("extras", extras);
+            }
+            startActivity(intent);
         } catch (Throwable t) {
             say("Запуск движка: ошибка: " + t);
             render();
