@@ -53,5 +53,11 @@
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
+        <!-- Launch arguments, resolution, heap and the engine's startup config. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="OpenGDroid: настройки" />
     </application>
 </manifest>

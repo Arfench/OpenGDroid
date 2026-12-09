@@ -58,6 +58,12 @@ public final class MainActivity extends Activity {
         saveCfg.setOnClickListener(v -> writeConfig());
         root.addView(saveCfg);
 
+        Button settings = new Button(this);
+        settings.setText("Настройки запуска");
+        settings.setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, SettingsActivity.class)));
+        root.addView(settings);
+
         Button start = new Button(this);
         start.setText("Запустить движок");
         start.setOnClickListener(v -> startEngine());

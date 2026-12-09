@@ -122,6 +122,19 @@ public final class Core {
     public static native String loadEngineLibraries(String libraryDir);
 
     /**
+     * Renders the {@code android_settings.cfg} body the engine executes at startup.
+     *
+     * <p>Same generator the Rust core owns, so the settings screen and the file on disk cannot
+     * drift apart.
+     */
+    public static native String configLines(
+            int fpsMax,
+            int touchOpacityPercent,
+            boolean showJoystick,
+            boolean sprintToggle,
+            int uiScalePercent);
+
+    /**
      * Fills the engine's font slots under the game directory.
      *
      * <p>The engine reads {@code platform/resource/linux_fonts/*.ttf} for the flat UI and

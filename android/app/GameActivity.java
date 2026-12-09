@@ -411,9 +411,15 @@ public final class GameActivity extends SDLActivity
 
     /** Builds the argument vector the engine receives. */
     private String[] buildArguments(String sharedRoot) {
-        int width = 1280;
-        int height = 720;
-        String args = Core.launchArgsLines(sharedRoot, width, height, true, 1024, 0, launchExtras());
+        android.content.SharedPreferences prefs = getSharedPreferences("settings", 0);
+        int width = prefs.getInt("width", 1280);
+        int height = prefs.getInt("height", 720);
+        int heap = prefs.getInt("heap_mb", 1024);
+        boolean vulkan = prefs.getBoolean("vulkan", false);
+        Log.i(TAG, "GameActivity: режим " + width + "x" + height + ", heap " + heap
+                + " МБ, рендерер " + (vulkan ? "Vulkan" : "OpenGL ES"));
+        String args = Core.launchArgsLines(sharedRoot, width, height, true, heap,
+                vulkan ? 1 : 0, launchExtras());
         if (args == null || args.isEmpty()) {
             return new String[0];
         }

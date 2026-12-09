@@ -38,7 +38,7 @@ AJ_WIN="$(cygpath -w "$ANDROID_JAR" 2>/dev/null || echo "$ANDROID_JAR")"
 "$JAVA_HOME/bin/javac" --release 8 -encoding UTF-8 -cp "$AJ_WIN" \
     -d build/sdlclasses sdl/org/libsdl/app/*.java
 "$JAVA_HOME/bin/javac" --release 8 -encoding UTF-8 -cp "$AJ_WIN;build/sdlclasses" \
-    -d build/classes app/MainActivity.java app/GameActivity.java Core.java
+    -d build/classes app/MainActivity.java app/GameActivity.java app/SettingsActivity.java Core.java
 
 echo "==> dexing app classes"
 # Only our own classes go through d8: the same build-tools release crashes with

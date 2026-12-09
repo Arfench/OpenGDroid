@@ -376,6 +376,31 @@ pub extern "system" fn Java_com_opengdroid_core_Core_ensureFonts<'local>(
     to_jstring(&mut env, &api::fonts_report_json(&report))
 }
 
+/// Renders the `android_settings.cfg` body the engine executes at startup.
+///
+/// Returns the file content as one string. The launcher used to write three
+/// hard-coded lines in Java; this exposes the real generator, so the settings
+/// screen and the file on disk cannot drift apart.
+#[no_mangle]
+pub extern "system" fn Java_com_opengdroid_core_Core_configLines<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    fps_max: jint,
+    touch_opacity_percent: jint,
+    show_joystick: jboolean,
+    sprint_toggle: jboolean,
+    ui_scale_percent: jint,
+) -> jstring {
+    let body = launch::config(
+        fps_max.max(0) as u32,
+        touch_opacity_percent.max(0) as u32,
+        show_joystick != 0,
+        sprint_toggle != 0,
+        ui_scale_percent.max(0) as u32,
+    );
+    to_jstring(&mut env, &body)
+}
+
 /// Loads the entry libraries and keeps them mapped, so SDL can use them.
 ///
 /// Returns the same JSON as [`Java_com_opengdroid_core_Core_engineProbe`]; the
