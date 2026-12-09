@@ -8,7 +8,8 @@ compatibility with the existing GDroid content layout and launch arguments.
 
 ## Status
 
-Early stage. The Rust core is functional and unit-tested; the Android front-end is not built yet.
+The Rust core is functional and unit-tested, and the Android front-end runs the engine to a
+rendered main menu on a real device.
 
 | Module | What it does | Status |
 |---|---|---|
@@ -133,15 +134,18 @@ Content layout matches GDroid, so an existing install keeps working:
 - `launch_plan`: the full contract the engine is started with — the fifteen environment variables the original launcher sets (`APP_DATA_PATH`, `APP_LIB_PATH`, `SOURCEVR_GAME`, `EXTRAS_VPK_PATH`, cache and TMPDIR variables), the argument vector, and a readiness check that names what is missing instead of failing silently.
 - `engine`: the entry libraries are actually loaded with `dlopen`, and bionic's first-missing-dependency errors are resolved by mapping the named dependency with `RTLD_GLOBAL` and retrying. Verified on device: both entry libraries load and `LauncherMainAndroid` is found.
 - `engine::warm_directory`: every `lib*.so` in the engine directory is mapped up front, so the engine's own later `dlopen("libengine.so")` by soname resolves its `DT_NEEDED` from what is already resident.
-- Dedicated game activity (`android/app/GameActivity.java`): loads the engine libraries from the installed GDroid directory, registers the entry libraries with the class loader via `System.load`, and calls `LauncherMainAndroid`. Verified on device: SDL creates the surface (2164x936), reports `Running main function LauncherMainAndroid`, sets landscape and enters its main loop.
+- Dedicated game activity (`android/app/GameActivity.java`): loads the engine libraries from the installed GDroid directory, registers the entry libraries with the class loader via `System.load`, and calls `LauncherMainAndroid`. Verified on device: SDL creates the surface, reports `Running main function LauncherMainAndroid`, sets landscape and enters its main loop.
+- The engine runs to a rendered main menu. Two faults had to be fixed to get there, both of which looked like a healthy engine:
+  - `GameActivity.engineVideoMode(int, int)` — the callback `liblauncher.so` makes through JNI when the engine picks a video mode. Missing, the engine logged `launcher could not be told`, kept the EGL surface at the full window size and drew 1280x720 into a corner; only the first frame reached the compositor. The surface buffer is now pinned to the video mode, both from the callback and in `onCreate` before SDL starts.
+  - The engine's runtime package (`assets/runtime.zip`: `lua/`, `materials/`, `shaders/`) is shipped in the APK, verified against `assets/runtime.sha256` and unpacked into `filesDir/runtime`, which is handed to the engine as `EXTRAS_VPK_PATH`. Without it the menu Lua realm loaded three roots instead of four and rendered nothing while reporting `[GModMenu] Menu realm initialized successfully`.
+- Frame capture for visual checks: `GameActivity` answers the `com.opengdroid.app.CAPTURE` broadcast by dumping one frame of the engine surface with `PixelCopy` to `Android/data/com.opengdroid.app/files/engine-frame.png`. `adb screencap` returns a black frame for this window because the engine's buffer goes to a DEVICE composition plane.
 
 ### In progress
 
-- The engine enters `LauncherMainAndroid` and starts, then the process dies. The engine's own crash handler arms before the death but leaves a zero-byte `.part` file, so the cause is not yet recorded; the session log shows the engine reaching `dlopen("libengine.so")` and failing to resolve `libphonon.so` before `warm_directory` was introduced. Next step is to re-run with the warmed directory and capture the engine's diagnostics (or a tombstone) to name the real failure.
+- Entering a map and gameplay. The menu renders and the engine holds 59 fps, but the game itself has not been started from this launcher yet.
 
 ### Not done
 
-- The engine is not yet running to the point of showing a frame — it is entered, SDL owns the surface, and the launch then dies as described above.
 - No settings UI for launch arguments, resolution or heap size (values are fixed in `MainActivity`).
 - No localization UI: `localize` is exposed and tested, but no screen reads the tables yet.
 - `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
@@ -152,7 +156,7 @@ Content layout matches GDroid, so an existing install keeps working:
 
 ### Plans
 
-1. Enter the engine: a dedicated activity that loads the entry libraries, calls `LauncherMainAndroid` with the prepared `argv` and lets SDL own the surface.
+1. Start a map from the launcher (`+map gm_construct`) and verify gameplay, not just the menu.
 2. Settings screen: launch arguments, resolution, heap size, renderer — persisted and fed into the plan.
 3. Localization UI backed by `localize`, so translated strings appear (the original bug this project fixes).
 4. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
