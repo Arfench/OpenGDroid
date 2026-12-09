@@ -44,3 +44,11 @@ Thumbs.db
 # Vendored SDL Java sources (tracked selectively below)
 /android/sdl/
 /android/sdl-smali/
+
+# Engine runtime package: extracted from the GDroid APK at build time, 18 MB binary.
+# Fetch it with the commands in android/README.md instead of tracking it.
+/android/assets/runtime.zip
+/android/assets/runtime.sha256
+
+# Frame dumps pulled from the device during visual checks
+/android/captures/

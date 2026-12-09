@@ -58,8 +58,12 @@ echo "==> assembling SDL layer from smali"
 test -f build/dex/classes2.dex
 
 echo "==> linking resources"
+# -A assets: the engine's runtime package (lua/, materials/, shaders/) ships as
+# assets/runtime.zip and is unpacked into filesDir on first launch. Without it the
+# menu Lua realm loads with 3 roots instead of 4 and the menu renders black.
 "$AAPT2" link -o build/base.apk --manifest app/AndroidManifest.xml \
     -I "$(cygpath -w "$ANDROID_JAR" 2>/dev/null || echo "$ANDROID_JAR")" \
+    -A assets \
     --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
     --version-code 1 --version-name 0.1.0
 

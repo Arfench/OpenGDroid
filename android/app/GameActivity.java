@@ -15,6 +15,12 @@ import org.libsdl.app.SDLActivity;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * Hosts the Source engine.
@@ -43,6 +49,9 @@ public final class GameActivity extends SDLActivity
     private int pendingWidth;
     private int pendingHeight;
 
+    /** Surface buffer currently pinned to the engine's video mode; null when it follows the display. */
+    private int[] windowBuffer;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         String sharedRoot = Core.sharedRoot(
@@ -56,6 +65,12 @@ public final class GameActivity extends SDLActivity
 
         Log.i(TAG, "GameActivity: " + arguments.length + " аргументов движка");
         super.onCreate(savedInstanceState);
+
+        // Pin the surface buffer to the video mode before the SDL thread starts on resume.
+        // engineVideoMode() only arrives once the engine is already running, and by then the EGL
+        // surface has been created at the full window size — too late to change without a resize.
+        fitWindowBuffer(1280, 720);
+
         registerCaptureReceiver();
     }
 
@@ -217,6 +232,123 @@ public final class GameActivity extends SDLActivity
     }
 
     /**
+     * Unpacks {@code assets/runtime.zip} into {@code filesDir/runtime} once, and returns it.
+     *
+     * <p>The engine mounts this directory as an extra GAME search path and takes its Lua root from
+     * {@code runtime/lua}. Without it the menu Lua realm loads with three roots instead of four:
+     * the menu initialises, renders nothing, and the screen stays black behind the cursor.
+     *
+     * <p>The archive is verified against {@code assets/runtime.sha256} before it is unpacked, so a
+     * truncated or substituted package fails here rather than as an empty menu.
+     */
+    private File ensureRuntime() {
+        File dir = new File(getFilesDir(), "runtime");
+        try {
+            String expected = readAsset("runtime.sha256").trim();
+            File identity = new File(dir, ".identity");
+            if (identity.isFile()) {
+                String have = new String(Files.readAllBytes(identity.toPath()),
+                        StandardCharsets.UTF_8).trim();
+                if (have.equals(expected)) {
+                    Log.i(TAG, "GameActivity: runtime уже распакован");
+                    return dir;
+                }
+            }
+
+            String actual = sha256OfAsset("runtime.zip");
+            if (!actual.equals(expected)) {
+                Log.e(TAG, "GameActivity: runtime.zip повреждён: " + actual
+                        + " != " + expected);
+                return dir;
+            }
+
+            File pending = new File(getFilesDir(), "runtime.pending");
+            deleteTree(pending);
+            if (!pending.mkdirs() && !pending.isDirectory()) {
+                Log.e(TAG, "GameActivity: не удалось создать " + pending);
+                return dir;
+            }
+            int files = 0;
+            try (ZipInputStream zip = new ZipInputStream(
+                    getAssets().open("runtime.zip"))) {
+                ZipEntry entry;
+                byte[] buf = new byte[65536];
+                while ((entry = zip.getNextEntry()) != null) {
+                    File target = new File(pending, entry.getName());
+                    if (entry.isDirectory()) {
+                        target.mkdirs();
+                    } else {
+                        File parent = target.getParentFile();
+                        if (parent != null) {
+                            parent.mkdirs();
+                        }
+                        try (FileOutputStream out = new FileOutputStream(target)) {
+                            int n;
+                            while ((n = zip.read(buf)) > 0) {
+                                out.write(buf, 0, n);
+                            }
+                        }
+                        files++;
+                    }
+                    zip.closeEntry();
+                }
+            }
+            deleteTree(dir);
+            if (!pending.renameTo(dir)) {
+                Log.e(TAG, "GameActivity: не удалось переименовать runtime");
+                return dir;
+            }
+            Files.write(new File(dir, ".identity").toPath(),
+                    expected.getBytes(StandardCharsets.UTF_8));
+            Log.i(TAG, "GameActivity: runtime распакован, файлов " + files);
+        } catch (Throwable e) {
+            Log.e(TAG, "GameActivity: распаковка runtime не удалась: " + e);
+        }
+        return dir;
+    }
+
+    /** Hex SHA-256 of an asset, streamed so the archive is never held in memory. */
+    private String sha256OfAsset(String name) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = getAssets().open(name)) {
+            byte[] buf = new byte[262144];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                digest.update(buf, 0, n);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest.digest()) {
+            sb.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    /** Whole text asset. */
+    private String readAsset(String name) throws Exception {
+        try (InputStream in = getAssets().open(name)) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    /** Recursive delete; a missing path is not an error. */
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteTree(child);
+            }
+        }
+        file.delete();
+    }
+
+    /**
      * Sets every variable the engine reads.
      *
      * <p>The list comes from the original launcher; a missing one makes the engine write to an
@@ -234,7 +366,7 @@ public final class GameActivity extends SDLActivity
                 // that does not exist) leaves the engine unable to read
                 // scripts/surfaceproperties_manifest.txt and it aborts in SV_InitGameDLL.
                 sharedRoot,
-                new File(getFilesDir(), "runtime.zip").getAbsolutePath(),
+                ensureRuntime().getAbsolutePath(),
                 getCacheDir().getAbsolutePath());
 
         if (env == null) {
@@ -286,6 +418,91 @@ public final class GameActivity extends SDLActivity
             return new String[0];
         }
         return args.split("\n");
+    }
+
+    /**
+     * Called by {@code liblauncher.so} through JNI when the engine picks a video mode.
+     *
+     * <p>Without this the engine logs {@code launcher could not be told} and leaves the EGL
+     * surface at the full window size. The engine then renders 1280x720 into a 2164x864 surface
+     * and only the first frame reaches the compositor — the screen freezes on a black frame while
+     * the engine still reports a healthy frame rate.
+     *
+     * <p>The original launcher answers this by pinning the SurfaceView buffer to the engine's
+     * video mode, and the compositor scales it up. Same contract here.
+     */
+    public static void engineVideoMode(final int width, final int height) {
+        Log.i(TAG, "GameActivity: движок просит видеорежим " + width + "x" + height);
+        if (!(mSingleton instanceof GameActivity)) {
+            Log.w(TAG, "GameActivity: видеорежим без активного GameActivity — пропуск");
+            return;
+        }
+        final GameActivity activity = (GameActivity) mSingleton;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                activity.fitWindowBuffer(width, height);
+            }
+        });
+    }
+
+    /**
+     * Pins the surface buffer to the engine's video mode when it is smaller than the display.
+     *
+     * <p>A buffer at the full display size with the engine drawing into a corner leaves the rest
+     * undefined, so the surface is fixed to the engine's own resolution and the display scales it.
+     */
+    private void fitWindowBuffer(int width, int height) {
+        if (isFinishing()) {
+            return;
+        }
+        android.graphics.Point display = new android.graphics.Point();
+        getWindowManager().getDefaultDisplay().getRealSize(display);
+        int[] fixed = WindowBuffer.fixedSize(width, height, display.x, display.y);
+        int longSide = Math.max(display.x, display.y);
+        int shortSide = Math.min(display.x, display.y);
+
+        if (fixed == null) {
+            if (setSurfaceSizeFromLayout()) {
+                windowBuffer = null;
+                Log.i(TAG, "GameActivity: буфер окна следует за экраном "
+                        + longSide + "x" + shortSide);
+            }
+            return;
+        }
+        if (java.util.Arrays.equals(fixed, windowBuffer)) {
+            return;
+        }
+        if (setSurfaceFixedSize(fixed[0], fixed[1])) {
+            windowBuffer = fixed;
+            Log.i(TAG, "GameActivity: буфер окна " + fixed[0] + "x" + fixed[1]
+                    + " растянут экраном до " + longSide + "x" + shortSide);
+        } else {
+            Log.e(TAG, "GameActivity: не удалось зафиксировать буфер окна");
+        }
+    }
+
+    /**
+     * Buffer size that fits the engine's video mode, or null when the mode already fills the
+     * display. Mirrors the original launcher's {@code WindowBuffer.fixedSize}.
+     */
+    private static final class WindowBuffer {
+        private WindowBuffer() {
+        }
+
+        static int[] fixedSize(int width, int height, int displayWidth, int displayHeight) {
+            if (width <= 0 || height <= 0 || displayWidth <= 0 || displayHeight <= 0) {
+                return null;
+            }
+            int modeLong = Math.max(width, height);
+            int modeShort = Math.min(width, height);
+            int displayLong = Math.max(displayWidth, displayHeight);
+            int displayShort = Math.min(displayWidth, displayHeight);
+            if (modeLong < displayLong || modeShort < displayShort) {
+                return new int[] {modeLong, modeShort};
+            }
+            return null;
+        }
     }
 
     /** Loads the entry libraries from the engine directory instead of this APK. */
