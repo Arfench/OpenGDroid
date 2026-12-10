@@ -65,5 +65,11 @@
             android:name=".LocalizationActivity"
             android:exported="false"
             android:label="OpenGDroid: локализация" />
+
+        <!-- Lists installed addons: .gma archives parsed by the core, unpacked workshop folders. -->
+        <activity
+            android:name=".AddonsActivity"
+            android:exported="false"
+            android:label="OpenGDroid: аддоны" />
     </application>
 </manifest>

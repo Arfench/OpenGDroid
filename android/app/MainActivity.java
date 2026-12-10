@@ -70,6 +70,12 @@ public final class MainActivity extends Activity {
                 new android.content.Intent(this, LocalizationActivity.class)));
         root.addView(localization);
 
+        Button addons = new Button(this);
+        addons.setText("Аддоны");
+        addons.setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, AddonsActivity.class)));
+        root.addView(addons);
+
         Button start = new Button(this);
         start.setText("Запустить движок");
         start.setOnClickListener(v -> startEngine());
