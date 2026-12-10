@@ -68,6 +68,7 @@ android/
     MainActivity.java  diagnostic screen: content root, command line, renderer, launch button
     GameActivity.java  hosts the engine: env, fonts, runtime package, surface sizing, capture
     SettingsActivity.java  launch arguments, resolution, heap, renderer, startup config
+    LocalizationActivity.java  reads the game's tables, shows the detected encoding
   Core.java          JNI declarations for libopengdroid.so
   sdl/               SDL Java layer sources (compile-time only)
   sdl-smali/         the same layer as bytecode, dexed into classes2.dex
@@ -224,6 +225,33 @@ The config body is **not** assembled in Java. `Core.configLines` exposes the Rus
 Java is how the file on disk and the screen drift apart; the previous writer produced three keys,
 the core produces six.
 
+### 8. Localization
+
+The defect this project exists to fix was still unreachable from the app: the core handled the
+UTF-16LE BOM and the host tests covered it, but no screen read the tables, so nothing proved the
+fix on real content.
+
+`Core.localizationReport` exposes a whole parsed table over JNI as
+`{"ok":bool,"encoding":string,"count":usize,"entries":[[key,value],...]}`. Entries are pairs, not
+an object: Source tables repeat keys in practice and an object shape would silently drop the
+duplicates. The table is passed as **raw bytes** — the encoding is what the core determines, so
+decoding in Java first would defeat the purpose.
+
+`LocalizationActivity` reads the tables, shows the detected encoding and entry count per file, and
+looks a key up across all of them.
+
+Two facts about the data came out of running it against real content, and both were wrong guesses
+first:
+
+- Keys are stored **without** the leading `#` the engine passes when resolving a token
+  (`"HL2_Chapter1_Title"`, looked up as `#HL2_Chapter1_Title`), so the lookup strips it.
+- Not every token the engine references exists in these tables — `#Valve_Hud_SUIT` appears in the
+  engine's own log yet is absent from all five files, so the default key is one that is really
+  present.
+
+Verified on SM-S711B: five tables, 351 entries, and
+`HL2_Chapter1_Title -> POINT INSERTION (hl2_english.txt)`.
+
 ## Verified on device
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -330,25 +358,24 @@ Content layout matches GDroid, so an existing install keeps working:
 - Frame capture over a broadcast for visual checks.
 - Settings screen: launch arguments, resolution, heap size, renderer, plus the engine's startup
   config, persisted and fed into the launch plan.
+- Localization screen: reads the game's tables through the core, shows the detected encoding and
+  entry count per file, and looks keys up across all of them.
 
 ### Not done
 
-- No localization UI: `localize` is exposed and tested, but no screen reads the tables yet.
-- `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
 - No addon management UI; `gma` is reachable only through the native API.
 - Engine libraries are borrowed from the installed GDroid package; a standalone build needs its
   own copy of them.
 - Steam integration stays an explicit boundary, as in the original.
 - No Gradle project: the APK is assembled by `android/build.sh`.
+- `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
 
 ### Plans
 
-1. Localization UI backed by `localize`, so translated strings appear (the original bug this
-   project fixes).
-2. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
-3. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
-4. Verify the `armv7` `.so` on a 32-bit device or emulator.
-5. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
+1. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
+2. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
+3. Verify the `armv7` `.so` on a 32-bit device or emulator.
+4. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
 
 ## License
 
@@ -420,6 +447,7 @@ android/
     MainActivity.java  диагностический экран: корень контента, командная строка, рендерер, кнопка запуска
     GameActivity.java  хостит движок: окружение, шрифты, runtime-пакет, размер поверхности, захват
     SettingsActivity.java  аргументы запуска, разрешение, heap, рендерер, стартовый конфиг
+    LocalizationActivity.java  читает таблицы игры, показывает определённую кодировку
   Core.java          JNI-объявления для libopengdroid.so
   sdl/               исходники Java-слоя SDL (только для компиляции)
   sdl-smali/         тот же слой байткодом, в classes2.dex
@@ -577,6 +605,32 @@ Rust-ядра через JNI — тот самый генератор, кото�
 в Java — это и есть способ развести файл на диске и экран: прежний писатель давал три ключа,
 ядро даёт шесть.
 
+### 8. Локализация
+
+Тот самый дефект, ради которого проект существует, оставался недоступным из приложения: ядро
+обрабатывало BOM UTF-16LE, хостовые тесты это покрывали, но ни один экран не читал таблицы —
+значит на реальном контенте фикс ничем не подтверждался.
+
+`Core.localizationReport` отдаёт разобранную таблицу через JNI как
+`{"ok":bool,"encoding":string,"count":usize,"entries":[[key,value],...]}`. Записи — пары, а не
+объект: таблицы Source на практике повторяют ключи, и форма-объект молча потеряла бы дубликаты.
+Таблица передаётся **сырыми байтами** — кодировку определяет ядро, и декодирование в Java
+свело бы смысл вызова к нулю.
+
+`LocalizationActivity` читает таблицы, показывает определённую кодировку и число записей по
+каждому файлу и ищет ключ по всем сразу.
+
+Два факта о данных выяснились только на реальном контенте, и оба сначала были угаданы неверно:
+
+- Ключи хранятся **без** ведущего `#`, который движок передаёт при подстановке токена
+  (`"HL2_Chapter1_Title"` ищется как `#HL2_Chapter1_Title`), поэтому поиск его срезает.
+- Не каждый токен, на который ссылается движок, есть в этих таблицах: `#Valve_Hud_SUIT` светится
+  в логе движка, но отсутствует во всех пяти файлах — поэтому ключ по умолчанию взят тот,
+  который реально присутствует.
+
+Проверено на SM-S711B: пять таблиц, 351 запись и
+`HL2_Chapter1_Title -> POINT INSERTION (hl2_english.txt)`.
+
 ## Проверено на устройстве
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -685,11 +739,11 @@ extras, ограничение heap, сборку окружения и разр
 - Захват кадра по broadcast для визуальных проверок.
 - Экран настроек: аргументы запуска, разрешение, heap, рендерер и стартовый конфиг движка —
   сохраняются и попадают в план запуска.
+- Экран локализации: читает таблицы игры через ядро, показывает определённую кодировку и число
+  записей по файлам, ищет ключи по всем сразу.
 
 ### Не сделано
 
-- Нет экрана локализации: `localize` доступен и протестирован, но ни один экран не читает
-  таблицы.
 - Сборка `armv7` не проверена на железе — на устройстве загружалась только arm64 `.so`.
 - Нет управления аддонами; `gma` доступен только через нативный API.
 - Библиотеки движка берутся из установленного пакета GDroid; автономной сборке нужна своя
@@ -699,12 +753,10 @@ extras, ограничение heap, сборку окружения и разр
 
 ### Планы
 
-1. Экран локализации на базе `localize`, чтобы переведённые строки появлялись (тот самый
-   дефект оригинала, который проект исправляет).
-2. Экран управления аддонами на базе разбора `gma` (список, проверка, включение/отключение).
-3. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
-4. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
-5. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
+1. Экран управления аддонами на базе разбора `gma` (список, проверка, включение/отключение).
+2. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
+3. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
+4. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
 
 ## Лицензия
 
