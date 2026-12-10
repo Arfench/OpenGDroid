@@ -67,6 +67,7 @@ android/
   app/
     MainActivity.java  diagnostic screen: content root, command line, renderer, launch button
     GameActivity.java  hosts the engine: env, fonts, runtime package, surface sizing, capture
+    SettingsActivity.java  launch arguments, resolution, heap, renderer, startup config
   Core.java          JNI declarations for libopengdroid.so
   sdl/               SDL Java layer sources (compile-time only)
   sdl-smali/         the same layer as bytecode, dexed into classes2.dex
@@ -208,6 +209,21 @@ hash and unpacks it into `filesDir/runtime`, which is handed to the engine as `E
   Two identical `md5sum`s were what proved the screen really was frozen and not just a capture
   artefact.
 
+### 7. Settings
+
+The launcher used to hard-code 1280x720, a 1024 MB heap and OpenGL ES, and wrote three lines of
+`android_settings.cfg` in Java. Both are now settings the user owns.
+
+`SettingsActivity` persists width, height, heap, renderer, user extras, `fps_max`, touch opacity,
+joystick, sprint toggle and UI scale in the `settings` preferences. `GameActivity` reads them when
+it builds the command line, so the resolution and renderer it launches with are the ones on
+screen — verified in the log line `режим 1280x720, heap 1024 МБ, рендерер OpenGL ES`.
+
+The config body is **not** assembled in Java. `Core.configLines` exposes the Rust core's
+`launch::config` over JNI — the generator the host tests already cover. Duplicating the format in
+Java is how the file on disk and the screen drift apart; the previous writer produced three keys,
+the core produces six.
+
 ## Verified on device
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -312,11 +328,11 @@ Content layout matches GDroid, so an existing install keeps working:
 - Surface pinned to the engine video mode; runtime package shipped, verified and unpacked.
 - Main menu renders; `gm_construct` loads and gameplay runs at ~60 fps.
 - Frame capture over a broadcast for visual checks.
+- Settings screen: launch arguments, resolution, heap size, renderer, plus the engine's startup
+  config, persisted and fed into the launch plan.
 
 ### Not done
 
-- No settings UI for launch arguments, resolution or heap size (values are fixed in
-  `MainActivity`, or passed through the `extras` intent extra).
 - No localization UI: `localize` is exposed and tested, but no screen reads the tables yet.
 - `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
 - No addon management UI; `gma` is reachable only through the native API.
@@ -327,14 +343,12 @@ Content layout matches GDroid, so an existing install keeps working:
 
 ### Plans
 
-1. Settings screen: launch arguments, resolution, heap size, renderer — persisted and fed into
-   the plan.
-2. Localization UI backed by `localize`, so translated strings appear (the original bug this
+1. Localization UI backed by `localize`, so translated strings appear (the original bug this
    project fixes).
-3. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
-4. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
-5. Verify the `armv7` `.so` on a 32-bit device or emulator.
-6. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
+2. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
+3. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
+4. Verify the `armv7` `.so` on a 32-bit device or emulator.
+5. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
 
 ## License
 
@@ -405,6 +419,7 @@ android/
   app/
     MainActivity.java  диагностический экран: корень контента, командная строка, рендерер, кнопка запуска
     GameActivity.java  хостит движок: окружение, шрифты, runtime-пакет, размер поверхности, захват
+    SettingsActivity.java  аргументы запуска, разрешение, heap, рендерер, стартовый конфиг
   Core.java          JNI-объявления для libopengdroid.so
   sdl/               исходники Java-слоя SDL (только для компиляции)
   sdl-smali/         тот же слой байткодом, в classes2.dex
@@ -546,6 +561,22 @@ GAME-путь поиска и берёт из `<path>/lua` один из Lua-к�
   Именно два одинаковых `md5sum` доказали, что экран действительно застыл, а не что это
   артефакт захвата.
 
+### 7. Настройки
+
+Лаунчер держал 1280x720, heap 1024 МБ и OpenGL ES зашитыми, а `android_settings.cfg` писал тремя
+строками прямо в Java. Теперь и то и другое — настройки, которыми владеет пользователь.
+
+`SettingsActivity` сохраняет ширину, высоту, heap, рендерер, пользовательские аргументы,
+`fps_max`, прозрачность тача, джойстик, спринт-переключатель и масштаб UI в настройках
+`settings`. `GameActivity` читает их при сборке командной строки, поэтому разрешение и рендерер
+при запуске — те же, что на экране; это видно в строке лога
+`режим 1280x720, heap 1024 МБ, рендерер OpenGL ES`.
+
+Тело конфига **не** собирается в Java. `Core.configLines` отдаёт `launch::config` из
+Rust-ядра через JNI — тот самый генератор, который покрыт хостовыми тестами. Дублировать формат
+в Java — это и есть способ развести файл на диске и экран: прежний писатель давал три ключа,
+ядро даёт шесть.
+
 ## Проверено на устройстве
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -652,11 +683,11 @@ extras, ограничение heap, сборку окружения и разр
   распаковывается.
 - Главное меню рисуется; `gm_construct` грузится, геймплей идёт на ~60 fps.
 - Захват кадра по broadcast для визуальных проверок.
+- Экран настроек: аргументы запуска, разрешение, heap, рендерер и стартовый конфиг движка —
+  сохраняются и попадают в план запуска.
 
 ### Не сделано
 
-- Нет экрана настроек аргументов запуска, разрешения и heap (значения зашиты в
-  `MainActivity` либо передаются через intent-extra `extras`).
 - Нет экрана локализации: `localize` доступен и протестирован, но ни один экран не читает
   таблицы.
 - Сборка `armv7` не проверена на железе — на устройстве загружалась только arm64 `.so`.
@@ -668,14 +699,12 @@ extras, ограничение heap, сборку окружения и разр
 
 ### Планы
 
-1. Экран настроек: аргументы запуска, разрешение, heap, рендерер — с сохранением и передачей
-   в план.
-2. Экран локализации на базе `localize`, чтобы переведённые строки появлялись (тот самый
+1. Экран локализации на базе `localize`, чтобы переведённые строки появлялись (тот самый
    дефект оригинала, который проект исправляет).
-3. Экран управления аддонами на базе разбора `gma` (список, проверка, включение/отключение).
-4. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
-5. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
-6. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
+2. Экран управления аддонами на базе разбора `gma` (список, проверка, включение/отключение).
+3. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
+4. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
+5. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
 
 ## Лицензия
 
