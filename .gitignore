@@ -52,3 +52,8 @@ Thumbs.db
 
 # Frame dumps pulled from the device during visual checks
 /android/captures/
+
+# Local cross-compilation settings carry machine-specific NDK paths.
+# Tracked example: .cargo/config.toml.example
+/.cargo/config.toml
+!/.cargo/config.toml.example

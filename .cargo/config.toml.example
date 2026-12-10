@@ -1,0 +1,34 @@
+# Cross-compilation settings for Android targets — example.
+#
+# Copy to .cargo/config.toml and point the paths at your own NDK:
+#
+#   cp .cargo/config.toml.example .cargo/config.toml
+#
+# The real file is git-ignored because the paths are machine-specific.
+#
+# Why clang.exe is named directly: the NDK's *.cmd wrapper scripts mangle
+# linker arguments on Windows ("unexpected occurrence of --version-script"), so
+# clang is invoked with an explicit --target and --sysroot instead. On Linux and
+# macOS the wrappers work, and CI passes the linker through environment
+# variables instead of a config file — see .github/workflows/ci.yml.
+
+[target.aarch64-linux-android]
+linker = "C:/path/to/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
+rustflags = [
+    "-C", "link-arg=--target=aarch64-linux-android21",
+    "-C", "link-arg=--sysroot=C:/path/to/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/sysroot",
+]
+
+[target.armv7-linux-androideabi]
+linker = "C:/path/to/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
+rustflags = [
+    "-C", "link-arg=--target=armv7a-linux-androideabi21",
+    "-C", "link-arg=--sysroot=C:/path/to/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/sysroot",
+]
+
+[target.x86_64-linux-android]
+linker = "C:/path/to/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe"
+rustflags = [
+    "-C", "link-arg=--target=x86_64-linux-android21",
+    "-C", "link-arg=--sysroot=C:/path/to/android-ndk-r27c/toolchains/llvm/prebuilt/windows-x86_64/sysroot",
+]

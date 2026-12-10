@@ -37,10 +37,40 @@ jobs:
         run: |
           echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      # The linker comes from the environment rather than .cargo/config.toml:
+      # that file is git-ignored because it carries machine-specific NDK paths.
+      # On Linux the NDK's versioned clang wrappers work, unlike on Windows where
+      # they mangle linker arguments.
+      - name: Configure toolchain
+        run: |
+          NDK_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SYSROOT="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$NDK_BIN/aarch64-linux-android21-clang" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$NDK_BIN/armv7a-linux-androideabi21-clang" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$NDK_BIN/aarch64-linux-android21-clang" >> "$GITHUB_ENV"
+          echo "CC_armv7_linux_androideabi=$NDK_BIN/armv7a-linux-androideabi21-clang" >> "$GITHUB_ENV"
+          echo "SYSROOT=$SYSROOT" >> "$GITHUB_ENV"
+          test -x "$NDK_BIN/aarch64-linux-android21-clang"
+          test -x "$NDK_BIN/armv7a-linux-androideabi21-clang"
+
       - name: Build aarch64
         run: cargo build --release --target aarch64-linux-android
+
       - name: Build armv7
         run: cargo build --release --target armv7-linux-androideabi
+
+      - name: Check the built libraries
+        run: |
+          for lib in target/aarch64-linux-android/release/libopengdroid.so \
+                     target/armv7-linux-androideabi/release/libopengdroid.so; do
+            test -f "$lib" || { echo "missing $lib"; exit 1; }
+            file "$lib"
+          done
+          # The C ABI is the contract the Android front-end links against.
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only \
+            target/aarch64-linux-android/release/libopengdroid.so | grep -q " T opengdroid_version"
+
       - name: Upload libraries
         uses: actions/upload-artifact@v4
         with:

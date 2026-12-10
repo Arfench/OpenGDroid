@@ -153,7 +153,8 @@ pub fn ensure(game_dir: &Path) -> FontReport {
                 continue;
             };
 
-            let copied = fs::create_dir_all(&target_dir).is_ok() && fs::copy(&source, &target).is_ok();
+            let copied =
+                fs::create_dir_all(&target_dir).is_ok() && fs::copy(&source, &target).is_ok();
             if copied {
                 report.created.push(slot_path);
             } else {
@@ -242,7 +243,7 @@ mod tests {
         let first = ensure(&game);
         let second = ensure(&game);
 
-        assert!(first.created.len() > 0);
+        assert!(!first.created.is_empty());
         assert!(
             second.created.is_empty(),
             "a warm tree must not be rewritten: {second:?}"
