@@ -8,6 +8,7 @@ use std::path::Path;
 use crate::engine::Probe;
 use crate::gma;
 use crate::launch_plan::{Plan, Readiness};
+use crate::localize::{self, Encoding};
 use crate::renderer;
 
 /// Escapes a string for embedding in a JSON string literal.
@@ -165,6 +166,44 @@ pub fn fonts_report_json(report: &crate::fonts::FontReport) -> String {
     )
 }
 
+/// Human-readable name of a detected encoding.
+pub fn encoding_name(encoding: Encoding) -> &'static str {
+    match encoding {
+        Encoding::Utf8 => "utf-8",
+        Encoding::Utf8Bom => "utf-8-bom",
+        Encoding::Utf16Le => "utf-16le",
+        Encoding::Utf16Be => "utf-16be",
+    }
+}
+
+/// Reports a parsed localization table as JSON.
+///
+/// Shape: `{"ok":bool,"encoding":string,"count":usize,"entries":[[key,value],...]}`.
+/// `ok` is false and `count` is 0 when the payload does not decode. Entries are
+/// pairs rather than objects because Source keys are not unique in practice and
+/// an object would silently drop the duplicates.
+pub fn localization_report_json(bytes: &[u8]) -> String {
+    let Some((encoding, entries)) = localize::parse_file(bytes) else {
+        return "{\"ok\":false,\"encoding\":\"unknown\",\"count\":0,\"entries\":[]}".to_owned();
+    };
+    let pairs: Vec<String> = entries
+        .iter()
+        .map(|e| {
+            format!(
+                "[\"{}\",\"{}\"]",
+                json_escape(&e.key),
+                json_escape(&e.value)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"ok\":true,\"encoding\":\"{}\",\"count\":{},\"entries\":[{}]}}",
+        encoding_name(encoding),
+        entries.len(),
+        pairs.join(",")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +237,37 @@ mod tests {
             json_string_array(&["a".to_owned(), "b\"c".to_owned()]),
             "[\"a\",\"b\\\"c\"]"
         );
+    }
+
+    #[test]
+    fn localization_report_reads_utf16le_and_names_the_encoding() {
+        // Same shape as the retail tables: BOM, then quoted pairs.
+        let mut payload = vec![0xFF, 0xFE];
+        for unit in "\"lang\"\n{\n\"Token\" \"Value\"\n}\n".encode_utf16() {
+            payload.extend_from_slice(&unit.to_le_bytes());
+        }
+        let json = localization_report_json(&payload);
+        assert!(json.contains("\"ok\":true"), "{json}");
+        assert!(json.contains("\"encoding\":\"utf-16le\""), "{json}");
+        assert!(json.contains("[\"Token\",\"Value\"]"), "{json}");
+        // The "lang" wrapper line must not become an entry.
+        assert!(json.contains("\"count\":1"), "{json}");
+    }
+
+    #[test]
+    fn localization_report_keeps_duplicate_keys() {
+        // Source tables repeat keys in practice; an object shape would drop them.
+        let payload = b"\"A\" \"1\"\n\"A\" \"2\"\n";
+        let json = localization_report_json(payload);
+        assert!(json.contains("\"count\":2"), "{json}");
+    }
+
+    #[test]
+    fn localization_report_rejects_undecodable_input() {
+        // Odd-length UTF-16LE body cannot be decoded.
+        let payload = [0xFF, 0xFE, 0x41];
+        let json = localization_report_json(&payload);
+        assert!(json.contains("\"ok\":false"), "{json}");
     }
 
     #[test]

@@ -205,6 +205,23 @@ pub extern "system" fn Java_com_opengdroid_core_Core_localizationLookup<'local>(
     opt_jstring(&mut env, found)
 }
 
+/// Reports a whole localization table as JSON: detected encoding and every entry.
+///
+/// Returns `{"ok":bool,"encoding":string,"count":usize,"entries":[[key,value],...]}`.
+/// The table is passed as raw bytes, not text: the encoding is what this call
+/// exists to determine, so decoding it in Java first would defeat the purpose.
+#[no_mangle]
+pub extern "system" fn Java_com_opengdroid_core_Core_localizationReport<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    bytes: JByteArray<'local>,
+) -> jstring {
+    let Some(payload) = read_bytes(&mut env, &bytes) else {
+        return std::ptr::null_mut();
+    };
+    to_jstring(&mut env, &api::localization_report_json(&payload))
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_opengdroid_core_Core_rendererLaunch<'local>(
     mut env: JNIEnv<'local>,

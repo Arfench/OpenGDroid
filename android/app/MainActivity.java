@@ -64,6 +64,12 @@ public final class MainActivity extends Activity {
                 new android.content.Intent(this, SettingsActivity.class)));
         root.addView(settings);
 
+        Button localization = new Button(this);
+        localization.setText("Локализация");
+        localization.setOnClickListener(v -> startActivity(
+                new android.content.Intent(this, LocalizationActivity.class)));
+        root.addView(localization);
+
         Button start = new Button(this);
         start.setText("Запустить движок");
         start.setOnClickListener(v -> startEngine());

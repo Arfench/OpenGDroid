@@ -59,5 +59,11 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="OpenGDroid: настройки" />
+
+        <!-- Reads the game's localization tables and shows the detected encoding. -->
+        <activity
+            android:name=".LocalizationActivity"
+            android:exported="false"
+            android:label="OpenGDroid: локализация" />
     </application>
 </manifest>

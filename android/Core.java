@@ -41,6 +41,14 @@ public final class Core {
     public static native String localizationLookup(byte[] payload, String key);
 
     /**
+     * Reports a whole localization table: detected encoding and every entry.
+     *
+     * <p>Returns {@code {"ok":bool,"encoding":string,"count":usize,"entries":[[key,value],...]}}.
+     * Takes raw bytes, not text — the encoding is what this call determines.
+     */
+    public static native String localizationReport(byte[] payload);
+
+    /**
      * Renderer decision for this launch as JSON: {@code {"vulkan":bool,"notice":string|null}}.
      *
      * @param deviceVersion value of {@code android.hardware.vulkan.version}; 4198400 is Vulkan 1.1
