@@ -69,6 +69,7 @@ android/
     GameActivity.java  hosts the engine: env, fonts, runtime package, surface sizing, capture
     SettingsActivity.java  launch arguments, resolution, heap, renderer, startup config
     LocalizationActivity.java  reads the game's tables, shows the detected encoding
+    AddonsActivity.java  lists .gma archives and unpacked Workshop folders
   Core.java          JNI declarations for libopengdroid.so
   sdl/               SDL Java layer sources (compile-time only)
   sdl-smali/         the same layer as bytecode, dexed into classes2.dex
@@ -252,6 +253,26 @@ first:
 Verified on SM-S711B: five tables, 351 entries, and
 `HL2_Chapter1_Title -> POINT INSERTION (hl2_english.txt)`.
 
+### 9. Addons
+
+`gma` parsing existed in the core and was reachable over JNI, but nothing in the app used it, so a
+rejected archive would only have surfaced as content that silently failed to mount.
+
+`AddonsActivity` handles both shapes an install actually has, because this device uses both:
+
+- a **`.gma` archive**, parsed by `Core.gmaInfo` — title, author, versions, and how many of the
+  archive's paths the whitelist accepts or rejects;
+- an **unpacked Workshop directory** with a `workshop.json`, which is what a Workshop download
+  produces. The core has nothing to parse for this shape, so the screen reads that file directly.
+
+Only the summary is shown: titles, sizes and the whitelist verdict. The question the screen answers
+is "what is installed and is any of it rejected", not "browse the contents".
+
+Verified on SM-S711B against both branches at once: the installed Workshop folder plus a probe
+archive built with two paths that must be rejected (`lua/bin/gmod_probe_linux.dll` and
+`../../escape.txt`). The screen reported `архивов 1, каталогов 1, отвергнуто путей 2` — exactly the
+two planted paths.
+
 ## Verified on device
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -360,10 +381,13 @@ Content layout matches GDroid, so an existing install keeps working:
   config, persisted and fed into the launch plan.
 - Localization screen: reads the game's tables through the core, shows the detected encoding and
   entry count per file, and looks keys up across all of them.
+- Addons screen: lists `.gma` archives and unpacked Workshop folders, with the whitelist verdict
+  for each archive.
 
 ### Not done
 
-- No addon management UI; `gma` is reachable only through the native API.
+- No addon enable/disable: the screen reports what is installed and what the whitelist rejects,
+  but does not move or toggle files.
 - Engine libraries are borrowed from the installed GDroid package; a standalone build needs its
   own copy of them.
 - Steam integration stays an explicit boundary, as in the original.
@@ -372,10 +396,9 @@ Content layout matches GDroid, so an existing install keeps working:
 
 ### Plans
 
-1. Addon management UI backed by `gma` parsing (list, validate, enable/disable).
-2. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
-3. Verify the `armv7` `.so` on a 32-bit device or emulator.
-4. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
+1. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
+2. Verify the `armv7` `.so` on a 32-bit device or emulator.
+3. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
 
 ## License
 
@@ -448,6 +471,7 @@ android/
     GameActivity.java  хостит движок: окружение, шрифты, runtime-пакет, размер поверхности, захват
     SettingsActivity.java  аргументы запуска, разрешение, heap, рендерер, стартовый конфиг
     LocalizationActivity.java  читает таблицы игры, показывает определённую кодировку
+    AddonsActivity.java  перечисляет архивы .gma и распакованные каталоги Workshop
   Core.java          JNI-объявления для libopengdroid.so
   sdl/               исходники Java-слоя SDL (только для компиляции)
   sdl-smali/         тот же слой байткодом, в classes2.dex
@@ -631,6 +655,27 @@ Rust-ядра через JNI — тот самый генератор, кото�
 Проверено на SM-S711B: пять таблиц, 351 запись и
 `HL2_Chapter1_Title -> POINT INSERTION (hl2_english.txt)`.
 
+### 9. Аддоны
+
+Разбор `gma` был в ядре и доступен через JNI, но приложение им не пользовалось — отвергнутый
+архив проявился бы только как контент, который молча не смонтировался.
+
+`AddonsActivity` обрабатывает обе формы, которые реально встречаются в установке, потому что на
+этом устройстве есть обе:
+
+- **архив `.gma`**, разбираемый `Core.gmaInfo` — название, автор, версии и сколько путей архива
+  белый список принимает или отвергает;
+- **распакованный каталог Workshop** с `workshop.json` — то, что даёт загрузка из Мастерской.
+  Ядру здесь разбирать нечего, поэтому экран читает этот файл напрямую.
+
+Показывается только сводка: названия, размеры и вердикт белого списка. Экран отвечает на вопрос
+«что установлено и не отвергнуто ли что-то», а не «полистать содержимое».
+
+Проверено на SM-S711B сразу на обеих ветках: установленный каталог Workshop плюс пробный архив,
+собранный с двумя путями, которые обязаны быть отвергнуты (`lua/bin/gmod_probe_linux.dll` и
+`../../escape.txt`). Экран сообщил `архивов 1, каталогов 1, отвергнуто путей 2` — ровно те два
+заложенных пути.
+
 ## Проверено на устройстве
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -741,11 +786,14 @@ extras, ограничение heap, сборку окружения и разр
   сохраняются и попадают в план запуска.
 - Экран локализации: читает таблицы игры через ядро, показывает определённую кодировку и число
   записей по файлам, ищет ключи по всем сразу.
+- Экран аддонов: перечисляет архивы `.gma` и распакованные каталоги Workshop, с вердиктом белого
+  списка по каждому архиву.
 
 ### Не сделано
 
+- Нет включения/отключения аддонов: экран показывает, что установлено и что отвергнуто белым
+  списком, но не перемещает и не переключает файлы.
 - Сборка `armv7` не проверена на железе — на устройстве загружалась только arm64 `.so`.
-- Нет управления аддонами; `gma` доступен только через нативный API.
 - Библиотеки движка берутся из установленного пакета GDroid; автономной сборке нужна своя
   копия.
 - Интеграция со Steam остаётся явной границей, как и в оригинале.
@@ -753,10 +801,9 @@ extras, ограничение heap, сборку окружения и разр
 
 ### Планы
 
-1. Экран управления аддонами на базе разбора `gma` (список, проверка, включение/отключение).
-2. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
-3. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
-4. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
+1. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
+2. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
+3. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
 
 ## Лицензия
 
