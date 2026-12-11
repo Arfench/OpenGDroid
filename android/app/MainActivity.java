@@ -76,6 +76,11 @@ public final class MainActivity extends Activity {
                 new android.content.Intent(this, AddonsActivity.class)));
         root.addView(addons);
 
+        Button download = new Button(this);
+        download.setText("Скачать библиотеки движка");
+        download.setOnClickListener(v -> downloadLibraries());
+        root.addView(download);
+
         Button start = new Button(this);
         start.setText("Запустить движок");
         start.setOnClickListener(v -> startEngine());
@@ -143,6 +148,8 @@ public final class MainActivity extends Activity {
         String cmdline = Core.buildArgs(gameDir.getAbsolutePath(), width, height,
                 true, 1024, 0, "");
         say("Команда: " + cmdline);
+
+        sayLibraryStatus();
 
         sayLaunchPlan(sharedRoot, width, height);
 
@@ -241,6 +248,56 @@ public final class MainActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }
+    }
+
+    /**
+     * Reports where the engine libraries come from and whether the loader accepts them.
+     *
+     * <p>Presence on disk proves nothing: the loader can refuse a directory that lists fine,
+     * so the report says what {@code dlopen} actually answered.
+     */
+    private void sayLibraryStatus() {
+        File downloaded = EngineLibraries.directory(this);
+        int present = EngineLibraries.fileCount() - EngineLibraries.missing(downloaded).size();
+        say("Библиотеки в приложении: " + present + " из " + EngineLibraries.fileCount()
+                + " (" + downloaded.getAbsolutePath() + ")");
+
+        File ready = EngineLibraries.readyDirectory(this);
+        if (ready != null) {
+            say("Скачанный набор: полный, грузится: "
+                    + (EngineLibraries.loads(ready.getAbsolutePath()) ? "да" : "нет"));
+        } else {
+            say("Скачанный набор: неполный — нажмите «Скачать библиотеки движка»");
+        }
+    }
+
+    /** Fetches the engine libraries on a background thread, reporting progress into the log. */
+    private void downloadLibraries() {
+        say("Скачивание: " + EngineLibraries.RELEASE_URL);
+        render();
+        Thread worker = new Thread(() -> {
+            try {
+                // The callback fires per chunk; log every tenth of the way, not per read.
+                final int[] lastLogged = {-1};
+                EngineLibraries.download(this, (stage, percent) -> {
+                    if (percent >= lastLogged[0] + 10 || percent == 100) {
+                        lastLogged[0] = percent;
+                        Log.i(TAG, "Скачивание: " + stage + " " + percent + "%");
+                    }
+                });
+                runOnUiThread(() -> {
+                    say("Скачивание: готово");
+                    runChecks();
+                });
+            } catch (Throwable e) {
+                Log.e(TAG, "Скачивание не удалось", e);
+                runOnUiThread(() -> {
+                    say("Скачивание не удалось: " + e.getMessage());
+                    render();
+                });
+            }
+        }, "engine-libraries");
+        worker.start();
     }
 
     /** Reads one string-valued JSON field; null when absent. */

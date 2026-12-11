@@ -54,6 +54,11 @@ public final class GameActivity extends SDLActivity
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // The engine modules are not part of this APK. Ask for them before anything else, so a
+        // launch on a device that has no readable copy fails here, with a reason, instead of
+        // inside dlopen after SDL already took the surface.
+        EngineLibraries.ensureAvailable(this);
+
         String sharedRoot = Core.sharedRoot(
                 android.os.Environment.getExternalStorageDirectory().getAbsolutePath());
 
@@ -586,12 +591,23 @@ public final class GameActivity extends SDLActivity
         return arguments;
     }
 
-    /** Native library directory of the installed GDroid, or null when it is absent. */
+    /**
+     * Native library directory holding the engine modules, or null when none is usable.
+     *
+     * <p>The downloaded set is preferred: it lives in this app's own storage, so the loader
+     * always accepts it. GDroid's directory is the fallback and is only reported when the
+     * loader actually maps its entry libraries — a readable path that the namespace refuses
+     * would otherwise be chosen and fail later, far from the cause.
+     */
     private String engineLibraryDir() {
-        try {
-            return getPackageManager().getApplicationInfo("com.gmodvr.flat", 0).nativeLibraryDir;
-        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
-            return null;
+        File downloaded = EngineLibraries.readyDirectory(this);
+        if (downloaded != null) {
+            return downloaded.getAbsolutePath();
         }
+        String gdroid = EngineLibraries.gdroidLibraryDir(this);
+        if (gdroid != null && EngineLibraries.loads(gdroid)) {
+            return gdroid;
+        }
+        return null;
     }
 }
