@@ -70,6 +70,7 @@ android/
     SettingsActivity.java  launch arguments, resolution, heap, renderer, startup config
     LocalizationActivity.java  reads the game's tables, shows the detected encoding
     AddonsActivity.java  lists .gma archives and unpacked Workshop folders
+    EngineLibraries.java  fetches, verifies and unpacks the engine modules on demand
   Core.java          JNI declarations for libopengdroid.so
   sdl/               SDL Java layer sources (compile-time only)
   sdl-smali/         the same layer as bytecode, dexed into classes2.dex
@@ -273,6 +274,41 @@ archive built with two paths that must be rejected (`lua/bin/gmod_probe_linux.dl
 `../../escape.txt`). The screen reported `архивов 1, каталогов 1, отвергнуто путей 2` — exactly the
 two planted paths.
 
+### 10. Running without root: fetching the engine libraries
+
+The engine modules are not part of this APK. They were loaded from the installed GDroid package by
+absolute path, which works only while the platform lets this process map files out of another
+package's `nativeLibraryDir` — on a device without root the loader refuses, and the launch died
+inside `dlopen` with a message that names nothing useful. In practice the app could not run on a
+non-rooted phone at all.
+
+The libraries are now published as a release asset, `engine-libs-0.1.31-arm64` (34 files, 69.1 MiB
+raw, 30.2 MiB zipped), and kept in the app's own `filesDir`. `dlopen` of a file under the app home
+directory is permitted on every supported API level; only `execve` is restricted from Android 10
+on, and that is not what the loader does.
+
+`EngineLibraries` implements the whole path:
+
+- fetches over HTTPS, following GitHub's redirect to the CDN (the URL 302s to a signed host, so
+  redirects are followed by hand rather than left to the platform);
+- verifies the archive against the SHA-256 published in the release body — a substituted archive is
+  rejected before anything is unpacked;
+- unpacks into a sibling `.pending` directory and renames it into place, so an interrupted run
+  never leaves a half-populated set that would look complete to a size check;
+- checks every member by name and size against a manifest, which is also what "complete" means on
+  each later start: hashing 72 MB per launch would cost more than the launch saves;
+- sets the executable bit on each file, without which `dlopen` fails with `EACCES`.
+
+Resolution order is downloaded set → GDroid's directory, probed through `dlopen` rather than
+assumed present (a directory can list fine and still be refused). `GameActivity` downloads before
+SDL takes the surface, so the failure is reported with a reason instead of after the window is
+gone. `MainActivity` shows how many of the 34 files are present and whether the loader accepts
+them, with a button to fetch them.
+
+Verified on SM-S711B with the downloaded set as the only source: 34/34 files, the set survives an
+APK update, the engine logs `LoadLibrary` paths under `files/engine-lib`, `gm_construct` loads in
+16.3 s and renders.
+
 ## Verified on device
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -388,17 +424,16 @@ Content layout matches GDroid, so an existing install keeps working:
 
 - No addon enable/disable: the screen reports what is installed and what the whitelist rejects,
   but does not move or toggle files.
-- Engine libraries are borrowed from the installed GDroid package; a standalone build needs its
-  own copy of them.
 - Steam integration stays an explicit boundary, as in the original.
 - No Gradle project: the APK is assembled by `android/build.sh`.
 - `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
+- Engine libraries are redistributed as a release asset rather than built from source; a
+  fully self-contained build would compile them.
 
 ### Plans
 
-1. CI: `cargo test` + clippy on host, cross-build for both Android targets, APK artifact.
-2. Verify the `armv7` `.so` on a 32-bit device or emulator.
-3. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
+1. Verify the `armv7` `.so` on a 32-bit device or emulator.
+2. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
 
 ## License
 
@@ -472,6 +507,7 @@ android/
     SettingsActivity.java  аргументы запуска, разрешение, heap, рендерер, стартовый конфиг
     LocalizationActivity.java  читает таблицы игры, показывает определённую кодировку
     AddonsActivity.java  перечисляет архивы .gma и распакованные каталоги Workshop
+    EngineLibraries.java  скачивает, проверяет и распаковывает модули движка по требованию
   Core.java          JNI-объявления для libopengdroid.so
   sdl/               исходники Java-слоя SDL (только для компиляции)
   sdl-smali/         тот же слой байткодом, в classes2.dex
@@ -676,6 +712,41 @@ Rust-ядра через JNI — тот самый генератор, кото�
 `../../escape.txt`). Экран сообщил `архивов 1, каталогов 1, отвергнуто путей 2` — ровно те два
 заложенных пути.
 
+### 10. Работа без рута: загрузка библиотек движка
+
+Модули движка не входят в этот APK. Они загружались из установленного пакета GDroid по
+абсолютному пути, а это работает только пока платформа позволяет процессу отображать файлы из
+чужого `nativeLibraryDir` — на устройстве без рута загрузчик отказывает, и запуск умирал внутри
+`dlopen` с сообщением, которое ничего не называет. На практике приложение вообще не могло
+работать на нерутованном телефоне.
+
+Теперь библиотеки публикуются как ассет релиза `engine-libs-0.1.31-arm64` (34 файла, 69,1 МиБ
+распакованных, 30,2 МиБ архив) и лежат в собственном `filesDir` приложения. `dlopen` файла
+внутри домашнего каталога приложения разрешён на всех поддерживаемых уровнях API; с Android 10
+ограничен только `execve`, а его загрузчик не вызывает.
+
+`EngineLibraries` реализует весь путь:
+
+- качает по HTTPS, вручную проходя редирект GitHub на CDN (URL отдаёт 302 на подписанный хост,
+  поэтому редиректы обрабатываются сами, а не отдаются платформе);
+- сверяет архив с SHA-256, опубликованным в описании релиза — подменённый архив отвергается до
+  распаковки;
+- распаковывает в соседний каталог `.pending` и переименовывает на место, чтобы прерванный
+  запуск не оставил недособранный набор, который проверка по размеру приняла бы за полный;
+- сверяет каждый файл по имени и размеру с манифестом — это же и есть критерий «полный» при
+  каждом следующем старте: хешировать 72 МБ на каждый запуск дороже, чем экономит запуск;
+- ставит бит выполнения на каждый файл, без него `dlopen` падает с `EACCES`.
+
+Порядок выбора: скачанный набор → каталог GDroid, причём проверенный через `dlopen`, а не
+предположенный существующим (каталог может прекрасно листаться и всё равно быть отвергнутым).
+`GameActivity` качает до того, как SDL забирает поверхность, поэтому отказ сообщается с причиной,
+а не после потери окна. `MainActivity` показывает, сколько из 34 файлов на месте и принимает ли
+их загрузчик, и даёт кнопку для скачивания.
+
+Проверено на SM-S711B, где скачанный набор был единственным источником: 34/34 файла, набор
+переживает обновление APK, движок пишет пути `LoadLibrary` под `files/engine-lib`, `gm_construct`
+грузится за 16,3 с и рисуется.
+
 ## Проверено на устройстве
 
 Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
@@ -794,16 +865,15 @@ extras, ограничение heap, сборку окружения и разр
 - Нет включения/отключения аддонов: экран показывает, что установлено и что отвергнуто белым
   списком, но не перемещает и не переключает файлы.
 - Сборка `armv7` не проверена на железе — на устройстве загружалась только arm64 `.so`.
-- Библиотеки движка берутся из установленного пакета GDroid; автономной сборке нужна своя
-  копия.
+- Библиотеки движка распространяются ассетом релиза, а не собираются из исходников; полностью
+  автономная сборка компилировала бы их сама.
 - Интеграция со Steam остаётся явной границей, как и в оригинале.
 - Нет проекта Gradle: APK собирается `android/build.sh`.
 
 ### Планы
 
-1. CI: `cargo test` + clippy на хосте, кросс-сборка под оба Android-таргета, артефакт APK.
-2. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
-3. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
+1. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
+2. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
 
 ## Лицензия
 
