@@ -297,17 +297,23 @@ on, and that is not what the loader does.
   never leaves a half-populated set that would look complete to a size check;
 - checks every member by name and size against a manifest, which is also what "complete" means on
   each later start: hashing 72 MB per launch would cost more than the launch saves;
-- sets the executable bit on each file, without which `dlopen` fails with `EACCES`.
+- sets the executable bit on each file, without which `dlopen` fails with `EACCES`;
+- refuses to download on a foreign ABI: the asset is arm64-v8a only, and on a 32-bit device the
+  failure would otherwise surface inside `dlopen` as "is 64-bit instead of 32-bit", blaming the
+  loader for a missing package.
 
 Resolution order is downloaded set → GDroid's directory, probed through `dlopen` rather than
-assumed present (a directory can list fine and still be refused). `GameActivity` downloads before
-SDL takes the surface, so the failure is reported with a reason instead of after the window is
-gone. `MainActivity` shows how many of the 34 files are present and whether the loader accepts
-them, with a button to fetch them.
+assumed present (a directory can list fine and still be refused). This order has to be the same
+everywhere in one process: the two directories hold files with the same sonames, and once one copy
+is mapped the loader resolves the other against it — probing GDroid's directory after the
+downloaded set was loaded reported a symbol as missing that is plainly present in the file.
+`GameActivity` downloads before SDL takes the surface, so the failure is reported with a reason
+instead of after the window is gone. `MainActivity` shows how many of the 34 files are present and
+whether the loader accepts them, with a button to fetch them, and names the source it picked.
 
 Verified on SM-S711B with the downloaded set as the only source: 34/34 files, the set survives an
 APK update, the engine logs `LoadLibrary` paths under `files/engine-lib`, `gm_construct` loads in
-16.3 s and renders.
+15.6 s and the map runs.
 
 ## Verified on device
 
@@ -735,17 +741,23 @@ Rust-ядра через JNI — тот самый генератор, кото�
   запуск не оставил недособранный набор, который проверка по размеру приняла бы за полный;
 - сверяет каждый файл по имени и размеру с манифестом — это же и есть критерий «полный» при
   каждом следующем старте: хешировать 72 МБ на каждый запуск дороже, чем экономит запуск;
-- ставит бит выполнения на каждый файл, без него `dlopen` падает с `EACCES`.
+- ставит бит выполнения на каждый файл, без него `dlopen` падает с `EACCES`;
+- отказывается качать на чужой ABI: ассет только arm64-v8a, и на 32-битном устройстве отказ
+  иначе всплыл бы внутри `dlopen` как «is 64-bit instead of 32-bit», обвиняя загрузчик в
+  отсутствующем пакете.
 
 Порядок выбора: скачанный набор → каталог GDroid, причём проверенный через `dlopen`, а не
 предположенный существующим (каталог может прекрасно листаться и всё равно быть отвергнутым).
-`GameActivity` качает до того, как SDL забирает поверхность, поэтому отказ сообщается с причиной,
-а не после потери окна. `MainActivity` показывает, сколько из 34 файлов на месте и принимает ли
-их загрузчик, и даёт кнопку для скачивания.
+Этот порядок обязан быть одним и тем же во всём процессе: в обоих каталогах файлы с одинаковыми
+soname, и как только одна копия отображена, загрузчик разрешает вторую по ней — проверка каталога
+GDroid после загрузки скачанного набора сообщила об отсутствии символа, который в файле явно
+есть. `GameActivity` качает до того, как SDL забирает поверхность, поэтому отказ сообщается с
+причиной, а не после потери окна. `MainActivity` показывает, сколько из 34 файлов на месте и
+принимает ли их загрузчик, даёт кнопку для скачивания и называет выбранный источник.
 
 Проверено на SM-S711B, где скачанный набор был единственным источником: 34/34 файла, набор
 переживает обновление APK, движок пишет пути `LoadLibrary` под `files/engine-lib`, `gm_construct`
-грузится за 16,3 с и рисуется.
+грузится за 15,6 с и карта идёт.
 
 ## Проверено на устройстве
 
