@@ -180,9 +180,12 @@ public final class MainActivity extends Activity {
                 ? nativeLibDir
                 : nativeLibDir + ":" + engineLibDir;
         if (engineLibDir != null) {
-            say("Библиотеки движка: " + engineLibDir + " (из установленного GDroid)");
+            String where = engineLibDir.startsWith(getFilesDir().getAbsolutePath())
+                    ? "скачанный набор"
+                    : "из установленного GDroid";
+            say("Библиотеки движка: " + engineLibDir + " (" + where + ")");
         } else {
-            say("Библиотеки движка: не найдены (GDroid не установлен)");
+            say("Библиотеки движка: не найдены (ни скачанного набора, ни GDroid)");
         }
 
         String userDir = new File(getFilesDir(), "user/garrysmod").getAbsolutePath();
@@ -236,18 +239,22 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Returns the native library directory of the original GDroid package.
+     * Picks the engine library directory the same way {@code GameActivity} does: the downloaded
+     * set first, the installed GDroid package second.
      *
-     * <p>The Source engine modules ship inside that APK, not in this one. Using
-     * them in place avoids copying ~150 MB and keeps a single copy on disk.
-     * Returns null when the package is absent.
+     * <p>This matters more than it looks. The two directories hold files with the same sonames,
+     * and once one copy is mapped in this process the loader resolves the other against it — a
+     * probe of GDroid's directory after the downloaded set was loaded failed with a missing
+     * symbol that is plainly present in the file. Keeping every probe on the directory that the
+     * launch will actually use avoids comparing two copies in one process.
      */
     private String engineLibraryDir() {
-        try {
-            return getPackageManager().getApplicationInfo("com.gmodvr.flat", 0).nativeLibraryDir;
-        } catch (PackageManager.NameNotFoundException e) {
-            return null;
+        File downloaded = EngineLibraries.readyDirectory(this);
+        if (downloaded != null) {
+            return downloaded.getAbsolutePath();
         }
+        String gdroid = EngineLibraries.gdroidLibraryDir(this);
+        return gdroid != null && EngineLibraries.loads(gdroid) ? gdroid : null;
     }
 
     /**
@@ -261,6 +268,13 @@ public final class MainActivity extends Activity {
         int present = EngineLibraries.fileCount() - EngineLibraries.missing(downloaded).size();
         say("Библиотеки в приложении: " + present + " из " + EngineLibraries.fileCount()
                 + " (" + downloaded.getAbsolutePath() + ")");
+        if (!EngineLibraries.abiSupported()) {
+            // The published archive is arm64 only; say so instead of offering a download that
+            // would unpack and then fail in dlopen with a message about 64 vs 32 bit.
+            say("ABI: " + android.os.Build.SUPPORTED_ABIS[0]
+                    + " — архив собран только под arm64-v8a, скачивание недоступно");
+            return;
+        }
 
         File ready = EngineLibraries.readyDirectory(this);
         if (ready != null) {

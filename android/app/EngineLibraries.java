@@ -56,6 +56,22 @@ public final class EngineLibraries {
     /** Path prefix of the members inside the archive. */
     private static final String ZIP_PREFIX = "lib/arm64-v8a/";
 
+    /** ABI the published archive holds. */
+    private static final String ARCHIVE_ABI = "arm64-v8a";
+
+    /**
+     * True when this device can use the published archive.
+     *
+     * <p>The release asset is arm64-v8a only. A 32-bit device would download 30 MB, unpack it and
+     * then fail in {@code dlopen} with "is 64-bit instead of 32-bit" — a message that points at
+     * the loader rather than at the missing 32-bit package. Checking the ABI up front turns that
+     * into one honest line.
+     */
+    public static boolean abiSupported() {
+        return android.os.Build.SUPPORTED_ABIS != null
+                && java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains(ARCHIVE_ABI);
+    }
+
     /**
      * Every library in the archive, with its uncompressed size.
      *
@@ -126,6 +142,12 @@ public final class EngineLibraries {
         }
 
         Log.i(TAG, "EngineLibraries: готового набора нет, скачиваю " + RELEASE_URL);
+        if (!abiSupported()) {
+            Log.e(TAG, "EngineLibraries: архив собран только под " + ARCHIVE_ABI
+                    + ", а устройство: " + java.util.Arrays.toString(
+                            android.os.Build.SUPPORTED_ABIS));
+            return false;
+        }
         try {
             download(context, new Progress() {
                 private int lastPercent = -1;
