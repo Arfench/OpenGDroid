@@ -220,6 +220,11 @@ public final class EngineLibraries {
 
     /** The downloaded directory when it holds a complete set, otherwise null. */
     public static File readyDirectory(Context context) {
+        // The unpacked set is the arm64 archive; a 32-bit process cannot map it, so treating it
+        // as ready would only move the failure into dlopen.
+        if (!abiSupported()) {
+            return null;
+        }
         File dir = directory(context);
         return complete(dir) ? dir : null;
     }

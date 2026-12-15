@@ -271,7 +271,9 @@ public final class MainActivity extends Activity {
         if (!EngineLibraries.abiSupported()) {
             // The published archive is arm64 only; say so instead of offering a download that
             // would unpack and then fail in dlopen with a message about 64 vs 32 bit.
-            say("ABI: " + android.os.Build.SUPPORTED_ABIS[0]
+            // SUPPORTED_ABIS lists the hardware: an arm64 phone running this app in a 32-bit
+            // process still lists arm64-v8a first, so name the process instead.
+            say("ABI: процесс " + (android.os.Process.is64Bit() ? "64-битный" : "32-битный")
                     + " — архив собран только под arm64-v8a, скачивание недоступно");
             return;
         }

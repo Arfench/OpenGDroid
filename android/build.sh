@@ -20,16 +20,28 @@ NDK_BIN="${NDK_BIN:?set NDK_BIN to the NDK toolchain bin directory}"
 
 MIN_SDK=26
 TARGET_SDK=32
-LIBS_DIR=../target/aarch64-linux-android/release
+
+# ABI to build for. One per APK: the Rust core is linked per target and the
+# engine modules are borrowed or downloaded per ABI, so a fat APK would only
+# document the mismatch. Default keeps the arm64 build the same as before.
+ABI="${ABI:-arm64-v8a}"
+case "$ABI" in
+    arm64-v8a) RUST_TARGET=aarch64-linux-android ;;
+    armeabi-v7a) RUST_TARGET=armv7-linux-androideabi ;;
+    x86_64) RUST_TARGET=x86_64-linux-android ;;
+    *) echo "unsupported ABI: $ABI (arm64-v8a, armeabi-v7a, x86_64)" >&2; exit 2 ;;
+esac
+
+LIBS_DIR="../target/$RUST_TARGET/release"
 SO="$LIBS_DIR/libopengdroid.so"
 
-echo "==> building native library"
-( cd .. && cargo build --release --target aarch64-linux-android )
+echo "==> building native library ($ABI -> $RUST_TARGET)"
+( cd .. && cargo build --release --target "$RUST_TARGET" )
 test -f "$SO"
 
 echo "==> compiling java"
 rm -rf build
-mkdir -p build/classes build/sdlclasses build/dex build/lib/arm64-v8a
+mkdir -p "build/classes" "build/sdlclasses" "build/dex" "build/lib/$ABI"
 # --release 8: d8 3.3.20 in build-tools android-13 rejects the NestHost attribute
 # that newer javac emits for nested classes.
 AJ_WIN="$(cygpath -w "$ANDROID_JAR" 2>/dev/null || echo "$ANDROID_JAR")"
@@ -68,15 +80,16 @@ echo "==> linking resources"
     --version-code 1 --version-name 0.1.0
 
 echo "==> packaging"
-cp "$SO" build/lib/arm64-v8a/
-python - "$(cygpath -w "$(pwd)/build")" <<'PY'
+cp "$SO" "build/lib/$ABI/"
+python - "$(cygpath -w "$(pwd)/build")" "$ABI" <<'PY'
 import shutil, sys, zipfile, pathlib
 build = pathlib.Path(sys.argv[1])
+abi = sys.argv[2]
 shutil.copyfile(build / "base.apk", build / "app-unsigned.apk")
 with zipfile.ZipFile(build / "app-unsigned.apk", "a", zipfile.ZIP_DEFLATED) as z:
     z.write(build / "dex/classes.dex", "classes.dex")
     z.write(build / "dex/classes2.dex", "classes2.dex")
-    z.write(build / "lib/arm64-v8a/libopengdroid.so", "lib/arm64-v8a/libopengdroid.so")
+    z.write(build / f"lib/{abi}/libopengdroid.so", f"lib/{abi}/libopengdroid.so")
 PY
 
 echo "==> aligning"
