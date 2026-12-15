@@ -60,15 +60,20 @@ public final class EngineLibraries {
     private static final String ARCHIVE_ABI = "arm64-v8a";
 
     /**
-     * True when this device can use the published archive.
+     * True when this process can load the published archive.
      *
-     * <p>The release asset is arm64-v8a only. A 32-bit device would download 30 MB, unpack it and
-     * then fail in {@code dlopen} with "is 64-bit instead of 32-bit" — a message that points at
-     * the loader rather than at the missing 32-bit package. Checking the ABI up front turns that
-     * into one honest line.
+     * <p>The release asset is arm64-v8a only. A 32-bit process would download 30 MB, unpack it
+     * and then fail in {@code dlopen} with "is 64-bit instead of 32-bit" — a message that points
+     * at the loader rather than at the missing 32-bit package.
+     *
+     * <p>The list of ABIs the hardware supports is the wrong question: an arm64 phone that
+     * launched this app in a 32-bit process still reports {@code arm64-v8a} in
+     * {@code SUPPORTED_ABIS}, and the archive would be accepted only to be refused by the loader.
+     * What matters is the bitness of the process that will call {@code dlopen}.
      */
     public static boolean abiSupported() {
-        return android.os.Build.SUPPORTED_ABIS != null
+        return android.os.Process.is64Bit()
+                && android.os.Build.SUPPORTED_ABIS != null
                 && java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains(ARCHIVE_ABI);
     }
 
