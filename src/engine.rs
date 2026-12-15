@@ -231,12 +231,26 @@ mod sys {
 
     use super::Handle;
 
-    // bionic: RTLD_LAZY = 1, RTLD_GLOBAL = 0x00100.
+    // bionic: the flag values differ between the 64-bit and 32-bit ABIs.
+    // LP32 carries a historical ABI breakage (see dlfcn.h in the NDK):
+    //   LP64: RTLD_NOW = 0x00002, RTLD_GLOBAL = 0x00100
+    //   LP32: RTLD_NOW = 0x00000, RTLD_GLOBAL = 0x00002
+    // Using the LP64 values on armv7 makes the linker fail with
+    // "invalid flags to dlopen: 0x102" — the bits mean nothing there.
     //
     // RTLD_GLOBAL matters: a dependency loaded locally is not visible to the
     // library that needs it, so the retry would fail again.
-    const RTLD_LAZY: c_int = 1;
+    // RTLD_NOW (not RTLD_LAZY): Android has no lazy binding, and RTLD_LAZY is
+    // documented as unsupported.
+    #[cfg(target_pointer_width = "64")]
+    const RTLD_NOW: c_int = 0x00002;
+    #[cfg(target_pointer_width = "64")]
     const RTLD_GLOBAL: c_int = 0x00100;
+
+    #[cfg(target_pointer_width = "32")]
+    const RTLD_NOW: c_int = 0x00000;
+    #[cfg(target_pointer_width = "32")]
+    const RTLD_GLOBAL: c_int = 0x00002;
 
     extern "C" {
         fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
@@ -248,7 +262,7 @@ mod sys {
         let Ok(c_path) = CString::new(path) else {
             return Err("path contains a NUL byte".to_owned());
         };
-        let handle = unsafe { dlopen(c_path.as_ptr(), RTLD_LAZY | RTLD_GLOBAL) };
+        let handle = unsafe { dlopen(c_path.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
         if handle.is_null() {
             return Err(last_error());
         }

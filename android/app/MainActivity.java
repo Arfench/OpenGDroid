@@ -271,8 +271,10 @@ public final class MainActivity extends Activity {
         if (!EngineLibraries.abiSupported()) {
             // The published archive is arm64 only; say so instead of offering a download that
             // would unpack and then fail in dlopen with a message about 64 vs 32 bit.
-            say("ABI: " + android.os.Build.SUPPORTED_ABIS[0]
-                    + " — архив собран только под arm64-v8a, скачивание недоступно");
+            // SUPPORTED_ABIS lists the hardware: an arm64 phone running this app in a 32-bit
+            // process still lists arm64-v8a first, so name the process instead.
+            say("ABI: процесс " + (android.os.Process.is64Bit() ? "64-битный" : "32-битный")
+                    + " — набора библиотек для этого ABI нет, скачивание недоступно");
             return;
         }
 
@@ -287,7 +289,7 @@ public final class MainActivity extends Activity {
 
     /** Fetches the engine libraries on a background thread, reporting progress into the log. */
     private void downloadLibraries() {
-        say("Скачивание: " + EngineLibraries.RELEASE_URL);
+        say("Скачивание: " + EngineLibraries.releaseUrl());
         render();
         Thread worker = new Thread(() -> {
             try {

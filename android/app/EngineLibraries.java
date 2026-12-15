@@ -36,93 +36,187 @@ import java.util.zip.ZipInputStream;
 public final class EngineLibraries {
     private static final String TAG = "OpenGDroid";
 
-    /** Release asset holding the engine libraries for GDroid 0.1.31, arm64-v8a. */
-    public static final String RELEASE_URL =
-            "https://github.com/Arfench/OpenGDroid/releases/download/"
-                    + "engine-libs-0.1.31-arm64/gdroid-0.1.31-arm64-libs.zip";
-
-    /** SHA-256 of the archive, published in the release body. */
-    public static final String ARCHIVE_SHA256 =
-            "c4f36ec403abc7fa1a82e49a5bb74804c6731ed4068b167ef32e36b1454ee2e7";
-
-    /** Size of the archive, used to report progress before the headers arrive. */
-    public static final long ARCHIVE_SIZE = 31688978L;
-
-    private static final String ARCHIVE_NAME = "gdroid-0.1.31-arm64-libs.zip";
-
     /** Directory under {@code filesDir} the libraries are unpacked into. */
     private static final String DIR_NAME = "engine-lib";
 
-    /** Path prefix of the members inside the archive. */
-    private static final String ZIP_PREFIX = "lib/arm64-v8a/";
-
-    /** ABI the published archive holds. */
-    private static final String ARCHIVE_ABI = "arm64-v8a";
+    /** Package whose native library directory the engine used to be borrowed from. */
+    private static final String GDROID_PACKAGE = "com.gmodvr.flat";
 
     /**
-     * True when this process can load the published archive.
+     * One published archive: the ABI it serves, what it holds, and what proves it intact.
      *
-     * <p>The release asset is arm64-v8a only. A 32-bit process would download 30 MB, unpack it
-     * and then fail in {@code dlopen} with "is 64-bit instead of 32-bit" — a message that points
-     * at the loader rather than at the missing 32-bit package.
-     *
-     * <p>The list of ABIs the hardware supports is the wrong question: an arm64 phone that
-     * launched this app in a 32-bit process still reports {@code arm64-v8a} in
-     * {@code SUPPORTED_ABIS}, and the archive would be accepted only to be refused by the loader.
-     * What matters is the bitness of the process that will call {@code dlopen}.
+     * <p>There are two sets because the engine modules come from two GDroid releases: 0.1.31 is
+     * the arm64 build and 0.1.30 is the armv7 one. They are not interchangeable — besides being
+     * different machine code, the 32-bit set carries the {@code libaaudio.so} stub that the
+     * API 25 patch added. A single manifest cannot describe both, so each ABI has its own.
      */
-    public static boolean abiSupported() {
-        return android.os.Process.is64Bit()
-                && android.os.Build.SUPPORTED_ABIS != null
-                && java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains(ARCHIVE_ABI);
+    private static final class Set {
+        final String abi;
+        final String url;
+        final String sha256;
+        final long archiveSize;
+        final String archiveName;
+        final String zipPrefix;
+        final String[][] files;
+
+        Set(String abi, String url, String sha256, long archiveSize, String archiveName,
+                String zipPrefix, String[][] files) {
+            this.abi = abi;
+            this.url = url;
+            this.sha256 = sha256;
+            this.archiveSize = archiveSize;
+            this.archiveName = archiveName;
+            this.zipPrefix = zipPrefix;
+            this.files = files;
+        }
+
+        long expectedBytes() {
+            long total = 0;
+            for (String[] row : files) {
+                total += Long.parseLong(row[1]);
+            }
+            return total;
+        }
+
+        int fileCount() {
+            return files.length;
+        }
+
+        /** Libraries that are absent or the wrong size in {@code dir}. */
+        List<String> missing(File dir) {
+            List<String> out = new ArrayList<String>();
+            for (String[] row : files) {
+                File file = new File(dir, row[0]);
+                if (!file.isFile() || file.length() != Long.parseLong(row[1])) {
+                    out.add(row[0]);
+                }
+            }
+            return out;
+        }
     }
 
     /**
-     * Every library in the archive, with its uncompressed size.
+     * The set for the ABI this process is running as, or null when there is none.
      *
-     * <p>The size is the identity check: hashing 72 MB on every launch would cost more than
-     * the launch saves, and the archive digest already covers the bytes at the point they
-     * enter the device.
+     * <p>Bitness of the process is what decides. The list of ABIs the hardware supports is the
+     * wrong question: an arm64 phone that launched this app in a 32-bit process still reports
+     * {@code arm64-v8a} in {@code SUPPORTED_ABIS}, and the arm64 archive would be accepted only
+     * to be refused by the loader with "is 64-bit instead of 32-bit".
      */
-    private static final String[][] FILES = {
-        {"libGameUI.so", "4419656"},
-        {"libSDL2.so", "1029656"},
-        {"libServerBrowser.so", "1765744"},
-        {"libc++_shared.so", "1292904"},
-        {"libclient.so", "14628376"},
-        {"libdatacache.so", "514440"},
-        {"libengine.so", "8267400"},
-        {"libfilesystem_stdio.so", "666632"},
-        {"libinputsystem.so", "201136"},
-        {"liblauncher.so", "495944"},
-        {"liblua_shared.so", "2509168"},
-        {"libmaterialsystem.so", "1344408"},
-        {"libopenxr_loader.so", "1662344"},
-        {"libphonon.so", "7032352"},
-        {"libscenefilecache.so", "166944"},
-        {"libserver.so", "14700208"},
-        {"libshaderapidx9.so", "824320"},
-        {"libsoundemittersystem.so", "267520"},
-        {"libstdshader_dx9.so", "969648"},
-        {"libsteam_api.so", "8472"},
-        {"libstudiorender.so", "759912"},
-        {"libtier0.so", "186776"},
-        {"libtogl.so", "1016368"},
-        {"libvaudio_minimp3.so", "176824"},
-        {"libvaudio_opus.so", "352152"},
-        {"libvaudio_speex.so", "239112"},
-        {"libvgui2.so", "427248"},
-        {"libvguimatsurface.so", "2412976"},
-        {"libvideo_services.so", "164944"},
-        {"libvphysics.so", "1478784"},
-        {"libvrxr.so", "403440"},
-        {"libvstdlib.so", "288408"},
-        {"libvtex_dll.so", "1208848"},
-        {"libzstd-jni-1.5.7-6.so", "603960"},
-    };
+    private static Set currentSet() {
+        if (android.os.Build.SUPPORTED_ABIS == null) {
+            return null;
+        }
+        List<String> supported = java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS);
+        if (android.os.Process.is64Bit()) {
+            return supported.contains(SET_ARM64.abi) ? SET_ARM64 : null;
+        }
+        return supported.contains(SET_ARMV7.abi) ? SET_ARMV7 : null;
+    }
 
-    /** Package whose native library directory the engine used to be borrowed from. */
-    private static final String GDROID_PACKAGE = "com.gmodvr.flat";
+    /** True when this process can load one of the published archives. */
+    public static boolean abiSupported() {
+        return currentSet() != null;
+    }
+
+    /** Archive URL for the current process ABI, or null when there is no set for it. */
+    public static String releaseUrl() {
+        Set set = currentSet();
+        return set == null ? null : set.url;
+    }
+
+    /** GDroid 0.1.31, arm64-v8a. */
+    private static final Set SET_ARM64 = new Set(
+            "arm64-v8a",
+            "https://github.com/Arfench/OpenGDroid/releases/download/"
+                    + "engine-libs-0.1.31-arm64/gdroid-0.1.31-arm64-libs.zip",
+            "c4f36ec403abc7fa1a82e49a5bb74804c6731ed4068b167ef32e36b1454ee2e7",
+            31688978L,
+            "gdroid-0.1.31-arm64-libs.zip",
+            "lib/arm64-v8a/",
+            new String[][] {
+                {"libGameUI.so", "4419656"},
+                {"libSDL2.so", "1029656"},
+                {"libServerBrowser.so", "1765744"},
+                {"libc++_shared.so", "1292904"},
+                {"libclient.so", "14628376"},
+                {"libdatacache.so", "514440"},
+                {"libengine.so", "8267400"},
+                {"libfilesystem_stdio.so", "666632"},
+                {"libinputsystem.so", "201136"},
+                {"liblauncher.so", "495944"},
+                {"liblua_shared.so", "2509168"},
+                {"libmaterialsystem.so", "1344408"},
+                {"libopenxr_loader.so", "1662344"},
+                {"libphonon.so", "7032352"},
+                {"libscenefilecache.so", "166944"},
+                {"libserver.so", "14700208"},
+                {"libshaderapidx9.so", "824320"},
+                {"libsoundemittersystem.so", "267520"},
+                {"libstdshader_dx9.so", "969648"},
+                {"libsteam_api.so", "8472"},
+                {"libstudiorender.so", "759912"},
+                {"libtier0.so", "186776"},
+                {"libtogl.so", "1016368"},
+                {"libvaudio_minimp3.so", "176824"},
+                {"libvaudio_opus.so", "352152"},
+                {"libvaudio_speex.so", "239112"},
+                {"libvgui2.so", "427248"},
+                {"libvguimatsurface.so", "2412976"},
+                {"libvideo_services.so", "164944"},
+                {"libvphysics.so", "1478784"},
+                {"libvrxr.so", "403440"},
+                {"libvstdlib.so", "288408"},
+                {"libvtex_dll.so", "1208848"},
+                {"libzstd-jni-1.5.7-6.so", "603960"},
+            });
+
+    /** GDroid 0.1.30, armeabi-v7a, including the libaaudio.so stub from the API 25 patch. */
+    private static final Set SET_ARMV7 = new Set(
+            "armeabi-v7a",
+            "https://github.com/Arfench/OpenGDroid/releases/download/"
+                    + "engine-libs-0.1.30-armv7/gdroid-0.1.30-armv7-libs.zip",
+            "17a3f02f13979fff79d9edadc7f94e933cbe721afa24c1a0af0635beca8d78f5",
+            31660447L,
+            "gdroid-0.1.30-armv7-libs.zip",
+            "lib/armeabi-v7a/",
+            new String[][] {
+                {"libGameUI.so", "2974496"},
+                {"libSDL2.so", "699184"},
+                {"libServerBrowser.so", "1332952"},
+                {"libaaudio.so", "7848"},
+                {"libc++_shared.so", "872872"},
+                {"libclient.so", "14357952"},
+                {"libdatacache.so", "327540"},
+                {"libengine.so", "8893684"},
+                {"libfilesystem_stdio.so", "442784"},
+                {"libinputsystem.so", "116968"},
+                {"liblauncher.so", "349124"},
+                {"liblua_shared.so", "1795036"},
+                {"libmaterialsystem.so", "876752"},
+                {"libopenxr_loader.so", "824672"},
+                {"libphonon.so", "6744528"},
+                {"libscenefilecache.so", "93512"},
+                {"libserver.so", "13974480"},
+                {"libshaderapidx9.so", "553992"},
+                {"libsoundemittersystem.so", "158672"},
+                {"libstdshader_dx9.so", "652604"},
+                {"libsteam_api.so", "6052"},
+                {"libstudiorender.so", "634312"},
+                {"libtier0.so", "113196"},
+                {"libtogl.so", "773112"},
+                {"libvaudio_minimp3.so", "105800"},
+                {"libvaudio_opus.so", "580820"},
+                {"libvaudio_speex.so", "140088"},
+                {"libvgui2.so", "268888"},
+                {"libvguimatsurface.so", "1631164"},
+                {"libvideo_services.so", "91216"},
+                {"libvphysics.so", "1068288"},
+                {"libvrxr.so", "339264"},
+                {"libvstdlib.so", "173860"},
+                {"libvtex_dll.so", "829928"},
+                {"libzstd-jni-1.5.7-6.so", "478512"},
+            });
 
     /**
      * Makes a loadable set available before the engine starts, downloading it if needed.
@@ -146,13 +240,13 @@ public final class EngineLibraries {
             return true;
         }
 
-        Log.i(TAG, "EngineLibraries: готового набора нет, скачиваю " + RELEASE_URL);
-        if (!abiSupported()) {
-            Log.e(TAG, "EngineLibraries: архив собран только под " + ARCHIVE_ABI
-                    + ", а устройство: " + java.util.Arrays.toString(
-                            android.os.Build.SUPPORTED_ABIS));
+        Set set = currentSet();
+        if (set == null) {
+            Log.e(TAG, "EngineLibraries: нет набора под этот процесс, ABI: "
+                    + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS));
             return false;
         }
+        Log.i(TAG, "EngineLibraries: готового набора нет, скачиваю " + set.url);
         try {
             download(context, new Progress() {
                 private int lastPercent = -1;
@@ -187,30 +281,22 @@ public final class EngineLibraries {
         return new File(context.getFilesDir(), DIR_NAME);
     }
 
-    /** Uncompressed size of a complete set. */
+    /** Uncompressed size of a complete set for this process ABI. */
     public static long expectedBytes() {
-        long total = 0;
-        for (String[] row : FILES) {
-            total += Long.parseLong(row[1]);
-        }
-        return total;
+        Set set = currentSet();
+        return set == null ? 0 : set.expectedBytes();
     }
 
-    /** Number of libraries a complete set holds. */
+    /** Number of libraries a complete set holds for this process ABI. */
     public static int fileCount() {
-        return FILES.length;
+        Set set = currentSet();
+        return set == null ? 0 : set.fileCount();
     }
 
     /** Libraries that are absent or the wrong size in {@code dir}. */
     public static List<String> missing(File dir) {
-        List<String> out = new ArrayList<String>();
-        for (String[] row : FILES) {
-            File file = new File(dir, row[0]);
-            if (!file.isFile() || file.length() != Long.parseLong(row[1])) {
-                out.add(row[0]);
-            }
-        }
-        return out;
+        Set set = currentSet();
+        return set == null ? new ArrayList<String>() : set.missing(dir);
     }
 
     /** True when every library is present with the expected size. */
@@ -220,6 +306,11 @@ public final class EngineLibraries {
 
     /** The downloaded directory when it holds a complete set, otherwise null. */
     public static File readyDirectory(Context context) {
+        // The unpacked set is the arm64 archive; a 32-bit process cannot map it, so treating it
+        // as ready would only move the failure into dlopen.
+        if (!abiSupported()) {
+            return null;
+        }
         File dir = directory(context);
         return complete(dir) ? dir : null;
     }
@@ -282,23 +373,27 @@ public final class EngineLibraries {
      * Downloads and unpacks the libraries into {@link #directory(Context)}.
      *
      * <p>The archive is fetched to the cache directory, checked against
-     * {@link #ARCHIVE_SHA256}, unpacked into a sibling directory and renamed into place, so an
+     * set's SHA-256, unpacked into a sibling directory and renamed into place, so an
      * interrupted run never leaves a half-populated set behind.
      */
     public static void download(Context context, Progress progress) throws IOException {
-        File archive = new File(context.getCacheDir(), ARCHIVE_NAME);
+        Set set = currentSet();
+        if (set == null) {
+            throw new IOException("нет набора библиотек для этого процесса");
+        }
+        File archive = new File(context.getCacheDir(), set.archiveName);
         try {
-            fetch(RELEASE_URL, archive, progress);
+            fetch(set, archive, progress);
 
             if (progress != null) {
                 progress.onProgress("проверка архива", 86);
             }
             String actual = sha256(archive);
-            if (!ARCHIVE_SHA256.equals(actual)) {
+            if (!set.sha256.equals(actual)) {
                 throw new IOException("SHA-256 архива не совпал: " + actual);
             }
 
-            unpack(archive, directory(context), progress);
+            unpack(set, archive, directory(context), progress);
         } finally {
             if (archive.exists() && !archive.delete()) {
                 Log.w(TAG, "EngineLibraries: не удалось удалить " + archive);
@@ -306,9 +401,9 @@ public final class EngineLibraries {
         }
     }
 
-    /** Streams {@code url} into {@code target}, following GitHub's redirect to the CDN. */
-    private static void fetch(String url, File target, Progress progress) throws IOException {
-        String current = url;
+    /** Streams the set's archive into {@code target}, following GitHub's redirect to the CDN. */
+    private static void fetch(Set set, File target, Progress progress) throws IOException {
+        String current = set.url;
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(current).openConnection();
             connection.setInstanceFollowRedirects(false);
@@ -334,7 +429,7 @@ public final class EngineLibraries {
 
             long total = connection.getContentLength();
             if (total <= 0) {
-                total = ARCHIVE_SIZE;
+                total = set.archiveSize;
             }
             InputStream in = connection.getInputStream();
             try {
@@ -362,8 +457,9 @@ public final class EngineLibraries {
         throw new IOException("слишком много редиректов");
     }
 
-    /** Unpacks the {@code lib/arm64-v8a} members of {@code archive} into {@code dir}. */
-    private static void unpack(File archive, File dir, Progress progress) throws IOException {
+    /** Unpacks the set's members of {@code archive} into {@code dir}. */
+    private static void unpack(Set set, File archive, File dir, Progress progress)
+            throws IOException {
         File pending = new File(dir.getAbsolutePath() + ".pending");
         deleteTree(pending);
         if (!pending.mkdirs() && !pending.isDirectory()) {
@@ -377,11 +473,11 @@ public final class EngineLibraries {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String name = entry.getName();
-                if (entry.isDirectory() || !name.startsWith(ZIP_PREFIX)) {
+                if (entry.isDirectory() || !name.startsWith(set.zipPrefix)) {
                     zip.closeEntry();
                     continue;
                 }
-                String member = name.substring(ZIP_PREFIX.length());
+                String member = name.substring(set.zipPrefix.length());
                 if (member.isEmpty() || member.indexOf('/') >= 0) {
                     zip.closeEntry();
                     continue;
