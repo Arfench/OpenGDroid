@@ -439,14 +439,12 @@ Content layout matches GDroid, so an existing install keeps working:
   but does not move or toggle files.
 - Steam integration stays an explicit boundary, as in the original.
 - No Gradle project: the APK is assembled by `android/build.sh`.
-- `armv7` build not exercised on hardware — only the arm64 `.so` was loaded on a device.
 - Engine libraries are redistributed as a release asset rather than built from source; a
   fully self-contained build would compile them.
 
 ### Plans
 
-1. Verify the `armv7` `.so` on a 32-bit device or emulator.
-2. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
+1. Replace `build.sh` with a Gradle project once the app outgrows the manual pipeline.
 
 ## License
 
@@ -890,7 +888,6 @@ extras, ограничение heap, сборку окружения и разр
 
 - Нет включения/отключения аддонов: экран показывает, что установлено и что отвергнуто белым
   списком, но не перемещает и не переключает файлы.
-- Сборка `armv7` не проверена на железе — на устройстве загружалась только arm64 `.so`.
 - Библиотеки движка распространяются ассетом релиза, а не собираются из исходников; полностью
   автономная сборка компилировала бы их сама.
 - Интеграция со Steam остаётся явной границей, как и в оригинале.
@@ -898,8 +895,7 @@ extras, ограничение heap, сборку окружения и разр
 
 ### Планы
 
-1. Проверить `armv7` `.so` на 32-битном устройстве или эмуляторе.
-2. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
+1. Заменить `build.sh` проектом Gradle, когда приложение перерастёт ручной пайплайн.
 
 ## Лицензия
 
