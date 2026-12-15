@@ -328,7 +328,7 @@ Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
 
 ```
 Vulkan: 1.1+ (4198400)          renderer: {"vulkan":false,"notice":null}
-35 engine libraries loaded      LauncherMainAndroid found
+34 engine libraries loaded      LauncherMainAndroid found
 fonts: ready, 15/15 present     runtime unpacked, 286 files
 SDL window 2280x1080, EGL surface 1280x720
 [GLua] 4 Lua roots (incl. files/runtime/lua)
@@ -337,6 +337,10 @@ gm_construct.bsp, gamemode sandbox
 [loadtime] LOAD TOTAL (map->first frame) 23396 ms
 FLAT_FRAMES: 59.8 fps, frame p50 17.0 ms, work p50 8.5 ms
 ```
+
+The same build as armeabi-v7a (`ABI=armeabi-v7a`), verified in a 32-bit process on the same
+device: 35 libraries loaded (34 + `libaaudio.so` stub), `gm_construct` loads in 19.6 s, the frame
+shows the map with HUD and the gravity gun.
 
 ## C ABI
 
@@ -777,7 +781,7 @@ Samsung SM-S711B, Android 14 (API 34), arm64-v8a, Mali-G76, GL ES 3.2.
 
 ```
 Vulkan: 1.1+ (4198400)          рендерер: {"vulkan":false,"notice":null}
-загружено 35 библиотек движка   LauncherMainAndroid найден
+загружено 34 библиотеки движка  LauncherMainAndroid найден
 шрифты: готово, 15/15           runtime распакован, 286 файлов
 SDL window 2280x1080, EGL surface 1280x720
 [GLua] 4 Lua roots (включая files/runtime/lua)
@@ -786,6 +790,10 @@ gm_construct.bsp, режим sandbox
 [loadtime] LOAD TOTAL (map->first frame) 23396 ms
 FLAT_FRAMES: 59.8 fps, кадр p50 17.0 мс, работа p50 8.5 мс
 ```
+
+Та же сборка как armeabi-v7a (`ABI=armeabi-v7a`), проверена в 32-битном процессе на том же
+устройстве: загружено 35 библиотек (34 + заглушка `libaaudio.so`), `gm_construct` грузится за
+19,6 с, на кадре карта с HUD и гравипушкой.
 
 ## C ABI
 
