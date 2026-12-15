@@ -282,10 +282,12 @@ package's `nativeLibraryDir` — on a device without root the loader refuses, an
 inside `dlopen` with a message that names nothing useful. In practice the app could not run on a
 non-rooted phone at all.
 
-The libraries are now published as a release asset, `engine-libs-0.1.31-arm64` (34 files, 69.1 MiB
-raw, 30.2 MiB zipped), and kept in the app's own `filesDir`. `dlopen` of a file under the app home
-directory is permitted on every supported API level; only `execve` is restricted from Android 10
-on, and that is not what the loader does.
+The libraries are now published as release assets and kept in the app's own `filesDir`:
+`engine-libs-0.1.31-arm64` (34 files, 69.1 MiB raw, 30.2 MiB zipped) and
+`engine-libs-0.1.30-armv7` (35 files, 60.3 MiB raw — the same modules plus the `libaaudio.so` stub
+that the API 25 patch added). `dlopen` of a file under the app home directory is permitted on every
+supported API level; only `execve` is restricted from Android 10 on, and that is not what the
+loader does.
 
 `EngineLibraries` implements the whole path:
 
@@ -298,9 +300,10 @@ on, and that is not what the loader does.
 - checks every member by name and size against a manifest, which is also what "complete" means on
   each later start: hashing 72 MB per launch would cost more than the launch saves;
 - sets the executable bit on each file, without which `dlopen` fails with `EACCES`;
-- refuses to download on a foreign ABI: the asset is arm64-v8a only, and on a 32-bit device the
-  failure would otherwise surface inside `dlopen` as "is 64-bit instead of 32-bit", blaming the
-  loader for a missing package.
+- refuses to download when there is no set for this process: the two archives are per-ABI, and
+  the choice is made by `Process.is64Bit()`, not by `SUPPORTED_ABIS` — an arm64 phone running this
+  app in a 32-bit process still lists `arm64-v8a` there, and the wrong set would be accepted only
+  to be refused by the loader with "is 64-bit instead of 32-bit".
 
 Resolution order is downloaded set → GDroid's directory, probed through `dlopen` rather than
 assumed present (a directory can list fine and still be refused). This order has to be the same
@@ -308,12 +311,16 @@ everywhere in one process: the two directories hold files with the same sonames,
 is mapped the loader resolves the other against it — probing GDroid's directory after the
 downloaded set was loaded reported a symbol as missing that is plainly present in the file.
 `GameActivity` downloads before SDL takes the surface, so the failure is reported with a reason
-instead of after the window is gone. `MainActivity` shows how many of the 34 files are present and
-whether the loader accepts them, with a button to fetch them, and names the source it picked.
+instead of after the window is gone. `MainActivity` shows how many of the set's files are present
+and whether the loader accepts them, with a button to fetch them, and names the source it picked.
 
-Verified on SM-S711B with the downloaded set as the only source: 34/34 files, the set survives an
-APK update, the engine logs `LoadLibrary` paths under `files/engine-lib`, `gm_construct` loads in
-15.6 s and the map runs.
+Verified on SM-S711B with the downloaded set as the only source: 34/34 files on arm64, 35/35 on
+armv7, the set survives an APK update, the engine logs `LoadLibrary` paths under
+`files/engine-lib`, `gm_construct` loads in 15.6 s (arm64) and 19.6 s (armv7) and the map runs.
+
+On armv7 the loader also taught us something worth keeping: bionic's `RTLD_*` values on LP32 are
+not the LP64 ones (`RTLD_NOW=0x00000`, `RTLD_GLOBAL=0x00002`), so the LP64 pair fails with
+"invalid flags to dlopen: 0x102". `engine.rs` now picks the constants by target pointer width.
 
 ## Verified on device
 
@@ -726,10 +733,12 @@ Rust-ядра через JNI — тот самый генератор, кото�
 `dlopen` с сообщением, которое ничего не называет. На практике приложение вообще не могло
 работать на нерутованном телефоне.
 
-Теперь библиотеки публикуются как ассет релиза `engine-libs-0.1.31-arm64` (34 файла, 69,1 МиБ
-распакованных, 30,2 МиБ архив) и лежат в собственном `filesDir` приложения. `dlopen` файла
-внутри домашнего каталога приложения разрешён на всех поддерживаемых уровнях API; с Android 10
-ограничен только `execve`, а его загрузчик не вызывает.
+Теперь библиотеки публикуются как ассеты релиза и лежат в собственном `filesDir` приложения:
+`engine-libs-0.1.31-arm64` (34 файла, 69,1 МиБ распакованных, 30,2 МиБ архив) и
+`engine-libs-0.1.30-armv7` (35 файлов, 60,3 МиБ распакованных — те же модули плюс заглушка
+`libaaudio.so` из патча под API 25). `dlopen` файла внутри домашнего каталога приложения разрешён
+на всех поддерживаемых уровнях API; с Android 10 ограничен только `execve`, а его загрузчик не
+вызывает.
 
 `EngineLibraries` реализует весь путь:
 
@@ -742,9 +751,10 @@ Rust-ядра через JNI — тот самый генератор, кото�
 - сверяет каждый файл по имени и размеру с манифестом — это же и есть критерий «полный» при
   каждом следующем старте: хешировать 72 МБ на каждый запуск дороже, чем экономит запуск;
 - ставит бит выполнения на каждый файл, без него `dlopen` падает с `EACCES`;
-- отказывается качать на чужой ABI: ассет только arm64-v8a, и на 32-битном устройстве отказ
-  иначе всплыл бы внутри `dlopen` как «is 64-bit instead of 32-bit», обвиняя загрузчик в
-  отсутствующем пакете.
+- отказывается качать, когда набора под этот процесс нет: архивы по-ABI, и выбор идёт по
+  `Process.is64Bit()`, а не по `SUPPORTED_ABIS` — arm64-телефон, запустивший приложение
+  32-битным процессом, всё равно перечисляет `arm64-v8a`, и неверный набор был бы принят
+  только затем, чтобы загрузчик отверг его с «is 64-bit instead of 32-bit».
 
 Порядок выбора: скачанный набор → каталог GDroid, причём проверенный через `dlopen`, а не
 предположенный существующим (каталог может прекрасно листаться и всё равно быть отвергнутым).
@@ -752,12 +762,16 @@ Rust-ядра через JNI — тот самый генератор, кото�
 soname, и как только одна копия отображена, загрузчик разрешает вторую по ней — проверка каталога
 GDroid после загрузки скачанного набора сообщила об отсутствии символа, который в файле явно
 есть. `GameActivity` качает до того, как SDL забирает поверхность, поэтому отказ сообщается с
-причиной, а не после потери окна. `MainActivity` показывает, сколько из 34 файлов на месте и
+причиной, а не после потери окна. `MainActivity` показывает, сколько файлов набора на месте и
 принимает ли их загрузчик, даёт кнопку для скачивания и называет выбранный источник.
 
-Проверено на SM-S711B, где скачанный набор был единственным источником: 34/34 файла, набор
-переживает обновление APK, движок пишет пути `LoadLibrary` под `files/engine-lib`, `gm_construct`
-грузится за 15,6 с и карта идёт.
+Проверено на SM-S711B, где скачанный набор был единственным источником: 34/34 файла на arm64,
+35/35 на armv7, набор переживает обновление APK, движок пишет пути `LoadLibrary` под
+`files/engine-lib`, `gm_construct` грузится за 15,6 с (arm64) и 19,6 с (armv7), и карта идёт.
+
+На armv7 загрузчик ещё и научил важному: значения `RTLD_*` в bionic на LP32 не те же, что на
+LP64 (`RTLD_NOW=0x00000`, `RTLD_GLOBAL=0x00002`), поэтому LP64-пара падает с
+«invalid flags to dlopen: 0x102». `engine.rs` теперь выбирает константы по разрядности цели.
 
 ## Проверено на устройстве
 
