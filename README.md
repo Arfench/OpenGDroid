@@ -65,8 +65,9 @@ android/
   build.sh           APK assembly: aapt2 + javac + d8 + zipalign + apksigner
   README.md          build environment, runtime asset step, install/run, capture
   app/
-    MainActivity.java  diagnostic screen: content root, command line, renderer, launch button
+    MainActivity.java  launcher: GDroid-style status card, Play, sections of tool rows
     GameActivity.java  hosts the engine: env, fonts, runtime package, surface sizing, capture
+    Skin.java          the original's visual primitives: palette, panel, row, cut-corner button
     SettingsActivity.java  launch arguments, resolution, heap, renderer, startup config
     LocalizationActivity.java  reads the game's tables, shows the detected encoding
     AddonsActivity.java  lists .gma archives and unpacked Workshop folders
@@ -123,9 +124,12 @@ tests/
   The SDL Java layer is taken as bytecode (`sdl-smali`) from the original APK and dexed into
   `classes2.dex`, because the build-tools d8 in use crashes on anonymous classes compiled by a
   modern javac.
-- `MainActivity` — diagnostic screen: content root, engine command line, renderer decision,
-  addon counts, launch plan; buttons to refresh, write `android_settings.cfg` and start the
-  engine.
+- `MainActivity` — launcher in GDroid's visual language: header, status card (READY with a green
+  edge once the launch plan resolves), Map row, Play / Main menu / LAN, and a tools column in
+  sections (Engine libraries, Mod manager, Write android_settings.cfg, Localization,
+  Display & controls, Diagnostics, Refresh checks). `Skin` holds the palette and primitives the
+  original draws its screens from — the same colours, condensed headings, hairlines, rows with
+  chevrons and the cut-corner button. Diagnostics stay in logcat and in the Diagnostics dialog.
 - `GameActivity` — separate activity on purpose: entering the engine hands the surface and the
   main loop to SDL, so a failure there must not take the diagnostic screen with it. It sets the
   environment, provisions fonts, unpacks the runtime package, sizes the surface and calls
@@ -517,8 +521,9 @@ android/
   build.sh           сборка APK: aapt2 + javac + d8 + zipalign + apksigner
   README.md          окружение сборки, шаг с runtime-ассетами, установка/запуск, захват кадра
   app/
-    MainActivity.java  диагностический экран: корень контента, командная строка, рендерер, кнопка запуска
+    MainActivity.java  лаунчер: статус-карточка в стиле GDroid, Play, секции строк-инструментов
     GameActivity.java  хостит движок: окружение, шрифты, runtime-пакет, размер поверхности, захват
+    Skin.java          примитивы оформления оригинала: палитра, панель, строка, кнопка со срезом
     SettingsActivity.java  аргументы запуска, разрешение, heap, рендерер, стартовый конфиг
     LocalizationActivity.java  читает таблицы игры, показывает определённую кодировку
     AddonsActivity.java  перечисляет архивы .gma и распакованные каталоги Workshop
@@ -575,9 +580,13 @@ tests/
   Java-слой SDL берётся байткодом (`sdl-smali`) из оригинального APK и деxaется в
   `classes2.dex`, потому что используемый d8 из build-tools падает на анонимных классах,
   собранных современным javac.
-- `MainActivity` — диагностический экран: корень контента, командная строка движка, решение по
-  рендереру, число аддонов, план запуска; кнопки «Обновить», «Записать android_settings.cfg»
-  и «Запустить движок».
+- `MainActivity` — лаунчер в визуальном языке GDroid: шапка, статус-карточка (READY с зелёной
+  полосой, когда план запуска сходится), строка Map, Play / Main menu / LAN и колонка
+  инструментов по секциям (Engine libraries, Mod manager, Write android_settings.cfg,
+  Localization, Display & controls, Diagnostics, Refresh checks). `Skin` хранит палитру и
+  примитивы, из которых оригинал рисует свои экраны — те же цвета, condensed-заголовки,
+  hairline-линии, строки с шевронами и кнопка со срезанным углом. Диагностика остаётся в logcat
+  и в диалоге Diagnostics.
 - `GameActivity` — отдельная activity намеренно: вход в движок передаёт поверхность и главный
   цикл SDL, поэтому сбой там не должен уносить диагностический экран. Она выставляет окружение,
   готовит шрифты, распаковывает runtime-пакет, задаёт размер поверхности и вызывает

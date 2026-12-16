@@ -61,8 +61,10 @@ adb install -r -g android/build/app-signed.apk
 adb shell am start -n com.opengdroid.app/.MainActivity
 ```
 
-`MainActivity` is the diagnostic screen. Its «Запустить движок» button opens `GameActivity`, which
-hands the surface to SDL and calls `LauncherMainAndroid`.
+`MainActivity` is the launcher, drawn in GDroid's visual language: header, status card, Map row,
+Play / Main menu / LAN and a tools column in sections. Play opens `GameActivity`, which hands the
+surface to SDL and calls `LauncherMainAndroid`. The visual primitives live in `Skin.java` — palette,
+status panel, rows with chevrons, cut-corner buttons, and the sub-screen scaffold.
 
 `GameActivity` is not exported, so it cannot be started with `am start` directly. On a DeX setup
 the window lives on display 2, and a plain `input tap` hits the powered-off display 0 — tap the
@@ -71,9 +73,8 @@ right display explicitly: `adb shell input -d 2 tap <x> <y>`.
 The engine libraries are not bundled. `EngineLibraries` resolves them in this order: the set
 downloaded into `filesDir/engine-lib` (release assets `engine-libs-0.1.31-arm64` and
 `engine-libs-0.1.30-armv7`, verified by SHA-256), then the installed GDroid package
-(`com.gmodvr.flat`) by absolute path, probed through `dlopen`. Without either, the diagnostic screen
-offers «Скачать библиотеки движка»; the download also starts by itself before `GameActivity` takes
-the surface.
+(`com.gmodvr.flat`) by absolute path, probed through `dlopen`. Without either, the Engine libraries
+row downloads the set; the download also starts by itself before `GameActivity` takes the surface.
 
 ## Capturing a frame
 
@@ -91,10 +92,11 @@ adb pull /storage/emulated/0/Android/data/com.opengdroid.app/files/engine-frame.
 ```
 app/
   AndroidManifest.xml   activities, permissions
-  MainActivity.java     diagnostic screen: content root, command line, renderer, launch button
+  MainActivity.java     launcher: status card, Map, Play, sections of tool rows
   GameActivity.java     hosts the engine: env, fonts, runtime package, surface sizing, capture
+  Skin.java             GDroid's visual primitives: palette, panel, row, cut-corner button
   EngineLibraries.java  fetches, verifies and unpacks the engine modules per ABI
-  SettingsActivity.java launch settings (resolution, heap, renderer, touch)
+  SettingsActivity.java display and controls (resolution, heap, renderer, touch)
   LocalizationActivity.java  searches the game's language tables
   AddonsActivity.java   lists .gma archives and unpacked Workshop folders
 Core.java               JNI declarations for libopengdroid.so
