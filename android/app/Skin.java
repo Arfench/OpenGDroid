@@ -22,6 +22,9 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -393,6 +396,72 @@ final class Skin {
             fill.setColorFilter(filter);
             stroke.setColorFilter(filter);
         }
+    }
+
+    /**
+     * Opens a sub-screen in the original's shape: a scrollable column capped at 680 dp, a back
+     * button, the heading, a description and a hairline rule. Returns the column to fill.
+     */
+    LinearLayout screen(String title, String description) {
+        ScrollView scroller = scroller(activity);
+        scroller.setFillViewport(true);
+        scroller.setBackgroundColor(BG);
+        fitSystemBars(scroller);
+        Column column = new Column(activity, dp(680.0f));
+        column.setPadding(dp(20.0f), dp(16.0f), dp(20.0f), dp(32.0f));
+        scroller.addView(column, new FrameLayout.LayoutParams(-1, -2, 1));
+        activity.setContentView(scroller);
+
+        LinearLayout bar = new LinearLayout(activity);
+        bar.setGravity(16);
+        Button back = button("←", 18.0f, colors(TEXT, DIM));
+        back.setPadding(0, 0, 0, 0);
+        back.setContentDescription("Back");
+        back.setBackground(outline());
+        back.setOnClickListener(v -> activity.finish());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(40.0f), dp(40.0f)));
+        TextView heading = heading(title, 24.0f);
+        heading.setPadding(dp(14.0f), 0, 0, 0);
+        bar.addView(heading);
+        column.addView(bar);
+        column.addView(text(description, 13.5f, MUTED), below(12.0f));
+        column.addView(rule(), hairline(16.0f));
+        return column;
+    }
+
+    /** Rounded text field: surface fill, edge stroke, accent stroke on focus. */
+    EditText input(String value, String hint) {
+        EditText field = new EditText(activity);
+        field.setText(value);
+        field.setHint(hint);
+        field.setSingleLine(true);
+        field.setTextSize(15.0f);
+        field.setTextColor(TEXT);
+        field.setHintTextColor(DIM);
+        field.setBackground(states(
+                new Cut(SURFACE, EDGE, dp(1.0f), 0),
+                new Cut(RAISED, EDGE, dp(1.0f), 0),
+                new Cut(SURFACE, accent, dp(1.0f), 0),
+                null));
+        field.setPadding(dp(12.0f), dp(10.0f), dp(12.0f), dp(10.0f));
+        return field;
+    }
+
+    CheckBox check(String label, boolean checked) {
+        CheckBox box = new CheckBox(activity);
+        box.setText(label);
+        box.setChecked(checked);
+        box.setTextColor(TEXT);
+        box.setTextSize(14.0f);
+        box.setButtonTintList(colors(accent, DIM));
+        return box;
+    }
+
+    /** A row that acts as a section caption above a group of fields. */
+    View caption(String text) {
+        TextView view = label(text, MUTED);
+        view.setPadding(0, dp(14.0f), 0, dp(6.0f));
+        return view;
     }
 
     /** Vertical column capped at a maximum width, so it stays readable on wide screens. */

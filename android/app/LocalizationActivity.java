@@ -1,13 +1,11 @@
 package com.opengdroid.app;
 
 import android.app.Activity;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.opengdroid.core.Core;
@@ -52,47 +50,29 @@ public final class LocalizationActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, pad);
+        Skin skin = new Skin(this);
+        LinearLayout column = skin.screen("Localization",
+                "The game's language tables, read the way the engine reads them.");
 
-        Button reload = new Button(this);
-        reload.setText("Прочитать таблицы");
-        reload.setOnClickListener(v -> scan());
-        root.addView(reload);
+        column.addView(skin.section("Lookup by key"));
 
-        TextView caption = new TextView(this);
-        caption.setText("Ключ для поиска:");
-        root.addView(caption);
+        lookupKey = skin.input("HL2_Chapter1_Title", "Key, with or without #");
+        column.addView(lookupKey, skin.below(4.0f));
 
-        lookupKey = new EditText(this);
-        lookupKey.setSingleLine(true);
-        // A key that really exists in hl2_english.txt: keys are stored without the
-        // leading '#' the engine uses when looking them up, and not every token the
-        // engine references is present in these tables.
-        lookupKey.setText("HL2_Chapter1_Title");
-        root.addView(lookupKey);
+        column.addView(skin.secondary("Find value", this::lookup), skin.below(8.0f));
 
-        Button lookup = new Button(this);
-        lookup.setText("Найти значение");
-        lookup.setOnClickListener(v -> lookup());
-        root.addView(lookup);
+        lookupResult = skin.text("", 12.5f, Skin.TEXT);
+        lookupResult.setTypeface(Typeface.MONOSPACE);
+        column.addView(lookupResult, skin.below(8.0f));
 
-        lookupResult = new TextView(this);
-        lookupResult.setTextSize(12);
-        lookupResult.setTypeface(android.graphics.Typeface.MONOSPACE);
-        root.addView(lookupResult);
+        column.addView(skin.section("Tables"), skin.below(16.0f));
 
-        ScrollView scroll = new ScrollView(this);
-        output = new TextView(this);
-        output.setTextSize(11);
-        output.setTypeface(android.graphics.Typeface.MONOSPACE);
-        scroll.addView(output);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        column.addView(skin.secondary("Read tables", this::scan), skin.below(8.0f));
 
-        setContentView(root);
+        output = skin.text("", 11.0f, Skin.MUTED);
+        output.setTypeface(Typeface.MONOSPACE);
+        column.addView(output, skin.below(8.0f));
+
         scan();
     }
 
@@ -168,7 +148,7 @@ public final class LocalizationActivity extends Activity {
     private void lookup() {
         String key = lookupKey.getText().toString().trim();
         if (key.isEmpty()) {
-            lookupResult.setText("Пустой ключ");
+            lookupResult.setText("Empty key");
             return;
         }
         // The engine looks tokens up as "#Key"; the tables store them as "Key".

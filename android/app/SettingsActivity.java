@@ -2,14 +2,12 @@ package com.opengdroid.app;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.opengdroid.core.Core;
@@ -57,66 +55,50 @@ public final class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, pad);
+        Skin skin = new Skin(this);
+        LinearLayout column = skin.screen("Display & controls",
+                "What the engine is launched with, and what it reads at startup.");
 
         SharedPreferences prefs = getSharedPreferences(PREFS, 0);
 
-        widthField = addField(root, "Ширина", String.valueOf(prefs.getInt("width", 1280)));
-        heightField = addField(root, "Высота", String.valueOf(prefs.getInt("height", 720)));
-        heapField = addField(root, "Heap, МБ", String.valueOf(prefs.getInt("heap_mb", 1024)));
-        extrasField = addField(root, "Аргументы запуска (+map, +connect)",
+        column.addView(skin.caption("Launch"));
+        widthField = addField(skin, column, "Width",
+                String.valueOf(prefs.getInt("width", 1280)));
+        heightField = addField(skin, column, "Height",
+                String.valueOf(prefs.getInt("height", 720)));
+        heapField = addField(skin, column, "Heap, MB",
+                String.valueOf(prefs.getInt("heap_mb", 1024)));
+        extrasField = addField(skin, column, "Launch arguments (+map, +connect)",
                 prefs.getString("launch_args", ""));
+        vulkanBox = skin.check("Vulkan instead of OpenGL ES", prefs.getBoolean("vulkan", false));
+        column.addView(vulkanBox, skin.below(6.0f));
 
-        vulkanBox = addCheck(root, "Vulkan вместо OpenGL ES",
-                prefs.getBoolean("vulkan", false));
-
-        fpsField = addField(root, "fps_max", String.valueOf(prefs.getInt("fps_max", 60)));
-        opacityField = addField(root, "Прозрачность тача, %",
+        column.addView(skin.caption("Config"));
+        fpsField = addField(skin, column, "fps_max",
+                String.valueOf(prefs.getInt("fps_max", 60)));
+        opacityField = addField(skin, column, "Touch opacity, %",
                 String.valueOf(prefs.getInt("touch_opacity", 100)));
-        uiScaleField = addField(root, "Масштаб UI, %",
+        uiScaleField = addField(skin, column, "UI scale, %",
                 String.valueOf(prefs.getInt("ui_scale", 100)));
-        joystickBox = addCheck(root, "Показывать джойстик",
-                prefs.getBoolean("show_joystick", false));
-        sprintBox = addCheck(root, "Спринт переключателем",
-                prefs.getBoolean("sprint_toggle", false));
+        joystickBox = skin.check("Show joystick", prefs.getBoolean("show_joystick", false));
+        column.addView(joystickBox, skin.below(6.0f));
+        sprintBox = skin.check("Sprint as toggle", prefs.getBoolean("sprint_toggle", false));
+        column.addView(sprintBox, skin.below(16.0f));
 
-        Button save = new Button(this);
-        save.setText("Сохранить и записать cfg");
-        save.setOnClickListener(v -> save());
-        root.addView(save);
+        column.addView(skin.primary("Save & write cfg", this::save), skin.below(12.0f));
 
-        status = new TextView(this);
-        status.setTextSize(12);
-        status.setTypeface(android.graphics.Typeface.MONOSPACE);
-        root.addView(status);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
-        setContentView(scroll);
+        status = skin.text("", 12.0f, Skin.MUTED);
+        status.setTypeface(Typeface.MONOSPACE);
+        column.addView(status, skin.below(8.0f));
     }
 
-    private EditText addField(LinearLayout parent, String label, String value) {
-        TextView caption = new TextView(this);
-        caption.setText(label);
-        parent.addView(caption);
-
-        EditText field = new EditText(this);
-        field.setText(value);
-        field.setSingleLine(true);
-        parent.addView(field, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private EditText addField(Skin skin, LinearLayout column, String caption, String value) {
+        TextView label = skin.label(caption, Skin.MUTED);
+        label.setPadding(0, skin.dp(12.0f), 0, skin.dp(4.0f));
+        column.addView(label);
+        EditText field = skin.input(value, "");
+        column.addView(field, new LinearLayout.LayoutParams(-1, -2));
         return field;
-    }
-
-    private CheckBox addCheck(LinearLayout parent, String label, boolean checked) {
-        CheckBox box = new CheckBox(this);
-        box.setText(label);
-        box.setChecked(checked);
-        parent.addView(box);
-        return box;
     }
 
     /** Persists every value, then writes the config the engine executes at startup. */
@@ -145,7 +127,7 @@ public final class SettingsActivity extends Activity {
         String body = Core.configLines(fps, opacity, joystickBox.isChecked(),
                 sprintBox.isChecked(), uiScale);
         if (body == null || body.isEmpty()) {
-            status.setText("Ядро не вернуло конфиг");
+            status.setText("Core returned no config");
             return;
         }
 
@@ -155,18 +137,18 @@ public final class SettingsActivity extends Activity {
         File cfg = new File(cfgDir, "android_settings.cfg");
         try {
             if (!cfgDir.isDirectory() && !cfgDir.mkdirs()) {
-                status.setText("Не удалось создать " + cfgDir);
+                status.setText("Could not create " + cfgDir);
                 return;
             }
             try (FileOutputStream out = new FileOutputStream(cfg)) {
                 out.write(body.getBytes(StandardCharsets.UTF_8));
             }
             Log.i(TAG, "SettingsActivity: записан " + cfg.getAbsolutePath());
-            status.setText("Сохранено.\n" + cfg.getAbsolutePath() + " ("
-                    + cfg.length() + " байт)\n\n" + body);
+            status.setText("Saved.\n" + cfg.getAbsolutePath() + " ("
+                    + cfg.length() + " bytes)\n\n" + body);
         } catch (IOException e) {
             Log.e(TAG, "SettingsActivity: запись не удалась: " + e);
-            status.setText("Ошибка записи: " + e.getMessage());
+            status.setText("Write failed: " + e.getMessage());
         }
     }
 

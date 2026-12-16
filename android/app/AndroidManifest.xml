@@ -30,6 +30,7 @@
 
     <application
         android:label="OpenGDroid"
+        android:theme="@android:style/Theme.Material.NoActionBar"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true">
 
@@ -58,18 +59,18 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
-            android:label="OpenGDroid: настройки" />
+            android:label="Display &amp; controls" />
 
         <!-- Reads the game's localization tables and shows the detected encoding. -->
         <activity
             android:name=".LocalizationActivity"
             android:exported="false"
-            android:label="OpenGDroid: локализация" />
+            android:label="Localization" />
 
         <!-- Lists installed addons: .gma archives parsed by the core, unpacked workshop folders. -->
         <activity
             android:name=".AddonsActivity"
             android:exported="false"
-            android:label="OpenGDroid: аддоны" />
+            android:label="Mod manager" />
     </application>
 </manifest>

@@ -1,12 +1,10 @@
 package com.opengdroid.app;
 
 import android.app.Activity;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.Log;
-import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.opengdroid.core.Core;
@@ -48,25 +46,16 @@ public final class AddonsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, pad);
+        Skin skin = new Skin(this);
+        LinearLayout column = skin.screen("Mod manager",
+                "Installed addons and what the content whitelist makes of them.");
 
-        Button reload = new Button(this);
-        reload.setText("Перечитать аддоны");
-        reload.setOnClickListener(v -> scan());
-        root.addView(reload);
+        column.addView(skin.secondary("Reload addons", this::scan), skin.below(12.0f));
 
-        ScrollView scroll = new ScrollView(this);
-        output = new TextView(this);
-        output.setTextSize(11);
-        output.setTypeface(android.graphics.Typeface.MONOSPACE);
-        scroll.addView(output);
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        output = skin.text("", 11.0f, Skin.TEXT);
+        output.setTypeface(Typeface.MONOSPACE);
+        column.addView(output, skin.below(8.0f));
 
-        setContentView(root);
         scan();
     }
 
