@@ -1,5 +1,8 @@
 # OpenGDroid
 
+> **Experimental branch.** Test-only work in progress, not a release. The stable state lives on
+> `main`.
+
 Open-source Rust reimplementation of the [GDroid](https://github.com/tinsarfal/GDroid) Android
 launcher — the unofficial Source-engine / Garry's Mod port for Android.
 
@@ -461,6 +464,8 @@ MIT — see [LICENSE](LICENSE).
 ---
 
 # Русский
+
+> **Экспериментальная ветка.** Только тесты, не релиз. Стабильное состояние — в ветке `main`.
 
 Открытая реализация лаунчера [GDroid](https://github.com/tinsarfal/GDroid) на Rust —
 неофициального Android-порта Source-движка / Garry's Mod.
