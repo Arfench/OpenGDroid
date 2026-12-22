@@ -423,6 +423,58 @@ Content layout matches GDroid, so an existing install keeps working:
 - Launch arguments are read from the `launch_args` setting and passed through verbatim, so
   `+map`, `+connect` and `-sourcevr_native_vulkan` behave as before.
 
+## Networking notes: joining a PC Garry's Mod server
+
+Checked against a PC install of Garry's Mod 2026.12.11 (x86-64, exe build 10261, Network
+version 2026.04.29, protocol version 24) and its listen server (`gmod.exe`, map
+`gm_flatgrass`, UDP 27016, 192.168.1.2 in the local network). Phone: Samsung SM-S711B
+(Android 14, arm64-v8a).
+
+What the GDroid 0.1.31 engine (`libengine.so`, arm64) does, from disassembly:
+
+- The built-in protocol is **27**: the `version` command prints 27, and the `m_nProtocol` field
+  (`[x19,#0x168]`) is set to 27 in the client-state constructor and in `Connect()`.
+- In the challenge handler the client reads the server's `authprotocol`. For `PROTOCOL_STEAM`
+  (3) it switches `m_nProtocol` to **24** — the retail PC protocol — and logs
+  `[RetailSteam] sent connect: protocol=24 version=... secure=...`. For hashed-CD-key auth it
+  stays at 27.
+- The retail path carries a class-table schema check: `[RetailTables] advertising %d classes,
+  CRC %08x` / `[RetailTables] loaded %d classes and %d tables, schema CRC %08x`. The build
+  expects 250 classes and warns `Retail server class schema is incompatible: server has %d
+  classes; this build supports %d. Update the retail schema for this server version.` It also
+  mounts server Lua: `[RetailLua] verified and mounted %u server Lua files (%u bytes) before
+  realm startup`.
+- The server side (`CBaseServer::CheckProtocol`) accepts only protocol 27 and rejects anything
+  else with the old/new-version message — a GDroid-hosted server will not accept a PC client at
+  protocol 24.
+- The `engine/_port/se` tree is nillerusr's source-engine with `PROTOCOL_VERSION 25` and no
+  retail/GModNet code, so it is not the Android Garry's Mod engine and building it does not
+  reproduce GDroid's behaviour.
+
+What happened on the device:
+
+1. Windows Firewall (default inbound block) dropped the phone's UDP to 27016: the client only
+   said `Connection failed after 4 retries`. Adding an inbound allow rule for UDP
+   27015/27016/27005/27020 fixed the path.
+2. Launching this launcher with
+   `adb shell am start -n com.opengdroid.app/.MainActivity --ez autostart true --es extras '+connect 192.168.1.2:27016'`
+   reaches `Connecting to 192.168.1.2:27016...`, takes the protocol-24 retail path, then logs
+   `Steam authentication bridge unavailable` and disconnects. The engine calls the Java class
+   `com.sourcevrport.platform.GModSteamAuth`; it ships in GDroid's APK (with JavaSteam) but not
+   in this launcher, so the Steam ticket step is missing here.
+3. GDroid 0.1.31's own "LAN MULTIPLAYER -> JOIN BY IP" only appends `+connect` if the saved
+   `launch_args` do not already contain `+map`/`+load`/`+connect` (`LaunchArguments.build`).
+   With the stored `-sourcevr_native_vulkan +map gm_construct`, JOIN launched a local
+   `gm_construct` game instead. Setting launch arguments to
+   `-sourcevr_native_vulkan +connect 192.168.1.2:27016` and pressing PLAY put
+   `+connect 192.168.1.2:27016` on the command line; the engine then logged
+   `Disconnected: Sign in to Steam in the launcher and remember the session to join Steam
+   servers.` (`Host_Disconnect ... reason='Steam authentication failed'`).
+4. That message comes from `GModSteamSession.logOn`: no saved Steam identity is present
+   (`SteamIdentityProvider.savedIdentity()` is null), so no auth ticket is issued. Signing in to
+   Steam in GDroid's launcher ("Download from Steam") and keeping the session is required to
+   join a Steam-authenticated server like this one.
+
 ## Roadmap
 
 ### Done
@@ -883,6 +935,57 @@ extras, ограничение heap, сборку окружения и разр
   `/sdcard/Download/Garry's Mod`.
 - Аргументы запуска читаются из настройки `launch_args` и передаются дословно, поэтому `+map`,
   `+connect` и `-sourcevr_native_vulkan` работают как раньше.
+
+## Сеть: подключение к серверу Garry's Mod на ПК
+
+Проверено на ПК-установке Garry's Mod 2026.12.11 (x86-64, exe build 10261, Network version
+2026.04.29, протокол 24) и её listen-сервере (`gmod.exe`, карта `gm_flatgrass`, UDP 27016,
+192.168.1.2 в локальной сети). Телефон: Samsung SM-S711B (Android 14, arm64-v8a).
+
+Что делает движок GDroid 0.1.31 (`libengine.so`, arm64), по дизассемблированию:
+
+- Встроенный протокол — **27**: команда `version` печатает 27, поле `m_nProtocol`
+  (`[x19,#0x168]`) выставляется в 27 в конструкторе состояния клиента и в `Connect()`.
+- В обработчике challenge клиент читает `authprotocol` сервера. При `PROTOCOL_STEAM` (3) он
+  переключает `m_nProtocol` на **24** (розничный протокол ПК) и пишет в лог
+  `[RetailSteam] sent connect: protocol=24 version=... secure=...`. При авторизации по hashed
+  CD key протокол остаётся 27.
+- В retail-ветке есть проверка схемы классов: `[RetailTables] advertising %d classes,
+  CRC %08x` / `[RetailTables] loaded %d classes and %d tables, schema CRC %08x`. Сборка ждёт
+  250 классов и иначе предупреждает: `Retail server class schema is incompatible: server has
+  %d classes; this build supports %d. Update the retail schema for this server version.`
+  Также монтируются Lua-файлы сервера: `[RetailLua] verified and mounted %u server Lua files
+  (%u bytes) before realm startup`.
+- Серверная сторона (`CBaseServer::CheckProtocol`) принимает только протокол 27 и отвергает
+  остальные сообщением о несовпадении версий — сервер, поднятый на GDroid, не пустит
+  ПК-клиента с протоколом 24.
+- Дерево `engine/_port/se` — это nillerusr source-engine с `PROTOCOL_VERSION 25` и без
+  retail/GModNet-кода: это не движок Android-версии Garry's Mod, и его сборка не повторяет
+  поведение GDroid.
+
+Что получилось на устройстве:
+
+1. Брандмауэр Windows (входящие по умолчанию блокируются) резал UDP с телефона на 27016:
+   клиент писал только `Connection failed after 4 retries`. Добавление правила на входящий
+   UDP 27015/27016/27005/27020 открыло путь.
+2. Запуск этого лаунчера командой
+   `adb shell am start -n com.opengdroid.app/.MainActivity --ez autostart true --es extras '+connect 192.168.1.2:27016'`
+   доходит до `Connecting to 192.168.1.2:27016...`, уходит в retail-ветку протокола 24, затем
+   пишет `Steam authentication bridge unavailable` и отключается. Движок зовёт Java-класс
+   `com.sourcevrport.platform.GModSteamAuth`; он есть в APK GDroid (вместе с JavaSteam), но
+   отсутствует в этом лаунчере — шаг получения Steam-тикета здесь не выполняется.
+3. В самом GDroid 0.1.31 «LAN MULTIPLAYER -> JOIN BY IP» добавляет `+connect` только если в
+   сохранённых `launch_args` нет `+map`/`+load`/`+connect` (`LaunchArguments.build`). При
+   сохранённых `-sourcevr_native_vulkan +map gm_construct` кнопка JOIN запускала локальную игру
+   на `gm_construct`. Если прописать в аргументах запуска
+   `-sourcevr_native_vulkan +connect 192.168.1.2:27016` и нажать PLAY, в командной строке
+   появляется `+connect 192.168.1.2:27016`, и движок пишет
+   `Disconnected: Sign in to Steam in the launcher and remember the session to join Steam
+   servers.` (`Host_Disconnect ... reason='Steam authentication failed'`).
+4. Это сообщение выдаёт `GModSteamSession.logOn`: сохранённой Steam-сессии нет
+   (`SteamIdentityProvider.savedIdentity()` возвращает null), тикет не выдаётся. Чтобы зайти на
+   такой сервер, нужно войти в Steam в лаунчере GDroid («Download from Steam») и сохранить
+   сессию.
 
 ## План
 
