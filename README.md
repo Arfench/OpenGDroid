@@ -520,6 +520,11 @@ A raw UDP probe against the same listen server (192.168.1.2, UDP 27015) reproduc
   connectionless `'B'` packet about once a second plus netchannel packets (17 bytes, 4-byte
   sequence 1, 2, 3 …, containing the challenge and `0x00ecd420`) — and never kicks. So the
   ticket is not validated at the connect stage; the slot stays open waiting for the client.
+- The 32-byte "key" is parsed right at connect: an all-zero key is rejected with
+  `Bad SteamID` (reject format: `\xff\xff\xff\xff` `'9'` + echoed clientChallenge + message),
+  while 32 random non-zero bytes pass to `S2C_CONNECTION`. The name and the clientChallenge do
+  not affect the outcome — only the key bytes do. So a structurally valid SteamID inside the
+  key is required, i.e. a real Steam ticket.
 
 ## Roadmap
 
@@ -1077,6 +1082,11 @@ extras, ограничение heap, сборку окружения и разр
   20-байтовый connectionless-пакет `'B'` примерно раз в секунду и шлёт netchannel-пакеты
   (17 байт, 4-байтовый sequence 1, 2, 3 …, внутри challenge и `0x00ecd420`) — и не кикает.
   Значит, на этапе connect тикет не проверяется, слот остаётся занятым и ждёт клиента.
+- 32-байтовый «ключ» разбирается уже на connect: полностью нулевой ключ отвергается с
+  `Bad SteamID` (формат отказа: `\xff\xff\xff\xff` `'9'` + эхо clientChallenge + сообщение),
+  а 32 случайных ненулевых байта проходят до `S2C_CONNECTION`. Имя и clientChallenge на
+  результат не влияют — только байты ключа. Значит, внутри ключа нужен структурно валидный
+  SteamID, то есть настоящий Steam-тикет.
 
 ## План
 
