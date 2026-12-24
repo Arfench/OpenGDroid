@@ -475,6 +475,36 @@ What happened on the device:
    Steam in GDroid's launcher ("Download from Steam") and keeping the session is required to
    join a Steam-authenticated server like this one.
 
+### Packet-level check of the handshake
+
+A raw UDP probe against the same listen server (192.168.1.2, UDP 27015) reproduced the whole
+`C2S_CONNECT` exchange and pinned down what the retail server accepts:
+
+- Protocol constant: `CBaseServer::CheckProtocol` in `bin/win64/engine.dll` is `cmp r8d, 0x18`
+  (24). Above 24 the answer is `#GameUI_ServerRejectOldProtocol`, below 24
+  `#GameUI_ServerRejectNewProtocol`. Sending 24 passes; 25, 26 and 27 are rejected. The GDroid
+  retail path (24) therefore matches the PC server, the built-in 27 does not.
+- Challenge: `A2S_GETCHALLENGE` (`'q'`) plus a long clientChallenge returns `'A'`, magic
+  `0x5a4f4933` (offset 5), challengeNr (9), clientChallenge (13), authProtocol (17) — all fields
+  little-endian. Taking the value from an `A2S_PLAYER` (`'U'`) reply instead gave
+  `#GameUI_ServerRejectBadChallenge`.
+- `C2S_CONNECT` (`'k'`) body, in order: long protocol (24), long authProtocol (3), long
+  challengeNr, long clientChallenge, long token `0xA2B0CDE7`, string name, string password,
+  string productVersion, then — only for authProtocol 3 — a `short` key length (≤ 0x800) and
+  that many key bytes. Verified by dropping each piece: no token →
+  `#GameUI_ServerRejectOldVersion`, key without the length prefix →
+  `#GameUI_ServerRejectBadSteamKey`, wrong protocol → `#GameUI_ServerRejectOldProtocol`.
+- productVersion must equal `steam.inf` `PatchVersion` (`2026.04.29`): a smaller string is
+  rejected with `#GameUI_ServerRejectOldVersion`, a greater one with
+  `#GameUI_ServerRejectNewVersion`.
+- `#GameUI_ServerRejectOldVersion` (string at `0x1803cf7d0`, referenced at `0x18016f2d9` and
+  `0x18016f3cd`) is used for two different failures: a challenge CRC32 mismatch and an older
+  productVersion. Seeing it in a client log does not by itself mean "protocol too new".
+- With protocol 24, the right challenge, token, version and a 32-byte key, the listen server
+  answered `#GameUI_ServerRejectServerFull`: everything up to the free-client-slot lookup passed,
+  including the key length. That lookup comes before the Steam auth check, so this probe says
+  nothing about whether a ticket would be accepted.
+
 ## Roadmap
 
 ### Done
@@ -986,6 +1016,35 @@ extras, ограничение heap, сборку окружения и разр
    (`SteamIdentityProvider.savedIdentity()` возвращает null), тикет не выдаётся. Чтобы зайти на
    такой сервер, нужно войти в Steam в лаунчере GDroid («Download from Steam») и сохранить
    сессию.
+
+### Пакетная проверка рукопожатия
+
+Сырой UDP-пробник по тому же listen-серверу (192.168.1.2, UDP 27015) воспроизвёл обмен
+`C2S_CONNECT` целиком и показал, что именно принимает розничный сервер:
+
+- Константа протокола: `CBaseServer::CheckProtocol` в `bin/win64/engine.dll` — `cmp r8d, 0x18`
+  (24). При протоколе больше 24 ответ `#GameUI_ServerRejectOldProtocol`, меньше 24 —
+  `#GameUI_ServerRejectNewProtocol`. 24 проходит, 25/26/27 отвергаются. Значит, retail-ветка
+  GDroid (24) совпадает с ПК-сервером, а встроенный 27 — нет.
+- Challenge: `A2S_GETCHALLENGE` (`'q'`) плюс long clientChallenge возвращает `'A'`, magic
+  `0x5a4f4933` (смещение 5), challengeNr (9), clientChallenge (13), authProtocol (17) — все поля
+  little-endian. Если брать значение из ответа `A2S_PLAYER` (`'U'`), сервер отвечает
+  `#GameUI_ServerRejectBadChallenge`.
+- Тело `C2S_CONNECT` (`'k'`) по порядку: long protocol (24), long authProtocol (3), long
+  challengeNr, long clientChallenge, long token `0xA2B0CDE7`, string name, string password,
+  string productVersion, затем — только для authProtocol 3 — `short` длина ключа (≤ 0x800) и
+  столько же байт ключа. Проверено снятием каждого элемента: без токена —
+  `#GameUI_ServerRejectOldVersion`, ключ без префикса длины —
+  `#GameUI_ServerRejectBadSteamKey`, неверный протокол — `#GameUI_ServerRejectOldProtocol`.
+- productVersion должен совпадать с `PatchVersion` из `steam.inf` (`2026.04.29`): меньшая строка
+  отвергается как `#GameUI_ServerRejectOldVersion`, большая — `#GameUI_ServerRejectNewVersion`.
+- Строка `#GameUI_ServerRejectOldVersion` (адрес `0x1803cf7d0`, ссылки `0x18016f2d9` и
+  `0x18016f3cd`) используется для двух разных отказов: несовпадение CRC32 challenge и более
+  старый productVersion. По ней в логе клиента нельзя заключить, что «протокол слишком новый».
+- С протоколом 24, правильным challenge, токеном, версией и 32-байтовым ключом listen-сервер
+  ответил `#GameUI_ServerRejectServerFull`: все проверки до поиска свободного слота клиента
+  прошли, включая длину ключа. Поиск слота идёт раньше проверки Steam-авторизации, поэтому о
+  приёме тикета эта проба ничего не говорит.
 
 ## План
 
