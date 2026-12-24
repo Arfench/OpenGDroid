@@ -504,6 +504,22 @@ A raw UDP probe against the same listen server (192.168.1.2, UDP 27015) reproduc
   answered `#GameUI_ServerRejectServerFull`: everything up to the free-client-slot lookup passed,
   including the key length. That lookup comes before the Steam auth check, so this probe says
   nothing about whether a ticket would be accepted.
+- Where `authprotocol` comes from: the `CBaseServer` vtable starts at `0x1803ca478` (an RTTI
+  pointer sits right before it), `ReplyChallenge` is slot `0x1e0` (`0x18016fac0`) and it calls
+  slot `0x1a8` = `GetChallengeNr` (`0x18016d040`, CRC32 of `(ip << 32) + m_CurrentRandomNonce`,
+  nonce at `[this + 0x16c]`) and slot `0x1b0` = `GetChallengeType` (`0x18016d0a0`). The latter
+  returns 3 (`PROTOCOL_STEAM`) when `0x1801c2370()` is true, or the Steam context from
+  `SteamInternal_ContextInit` is non-null, or `vtable[0xb0]` is true; otherwise 2
+  (`PROTOCOL_HASHEDCDKEY`). The listen server takes the `3` branch.
+- `sv_lan` is a dead end in retail: the string sits at `0x180399bec`, but no absolute qword or
+  RIP-relative reference to it exists anywhere in `engine.dll`. `AllowDebugDedicatedServerOutsideSteam()`
+  is compile-time (`#define` in the SDK tree), so no server-side flag switches `authprotocol`
+  to 2 — a PC Garry's Mod server always answers 3.
+- After a valid `C2S_CONNECT` with a bogus 32-byte key the server replies `S2C_CONNECTION`
+  (`'B'` + echoed clientChallenge + `0000000000\0`) and then, for 20 s, repeats a 20-byte
+  connectionless `'B'` packet about once a second plus netchannel packets (17 bytes, 4-byte
+  sequence 1, 2, 3 …, containing the challenge and `0x00ecd420`) — and never kicks. So the
+  ticket is not validated at the connect stage; the slot stays open waiting for the client.
 
 ## Roadmap
 
@@ -1045,6 +1061,22 @@ extras, ограничение heap, сборку окружения и разр
   ответил `#GameUI_ServerRejectServerFull`: все проверки до поиска свободного слота клиента
   прошли, включая длину ключа. Поиск слота идёт раньше проверки Steam-авторизации, поэтому о
   приёме тикета эта проба ничего не говорит.
+- Откуда берётся `authprotocol`: vtable `CBaseServer` начинается с `0x1803ca478` (непосредственно
+  перед ней лежит указатель RTTI), `ReplyChallenge` — слот `0x1e0` (`0x18016fac0`), и она
+  вызывает слот `0x1a8` = `GetChallengeNr` (`0x18016d040`, CRC32 от `(ip << 32) +
+  m_CurrentRandomNonce`, nonce по `[this + 0x16c]`) и слот `0x1b0` = `GetChallengeType`
+  (`0x18016d0a0`). Последняя возвращает 3 (`PROTOCOL_STEAM`), если истинно `0x1801c2370()`,
+  либо непуст Steam-контекст из `SteamInternal_ContextInit`, либо истинно `vtable[0xb0]`;
+  иначе 2 (`PROTOCOL_HASHEDCDKEY`). Listen-сервер идёт по ветке `3`.
+- `sv_lan` в retail — тупик: строка лежит по `0x180399bec`, но ни абсолютных qword-ссылок, ни
+  RIP-relative ссылок на неё в `engine.dll` нет вообще. `AllowDebugDedicatedServerOutsideSteam()`
+  — compile-time (`#define` в SDK-дереве), так что никакой серверный флаг не переключит
+  `authprotocol` на 2: ПК-сервер Garry's Mod всегда отвечает 3.
+- После корректного `C2S_CONNECT` с мусорным 32-байтовым ключом сервер отвечает
+  `S2C_CONNECTION` (`'B'` + эхо clientChallenge + `0000000000\0`), а затем 20 с повторяет
+  20-байтовый connectionless-пакет `'B'` примерно раз в секунду и шлёт netchannel-пакеты
+  (17 байт, 4-байтовый sequence 1, 2, 3 …, внутри challenge и `0x00ecd420`) — и не кикает.
+  Значит, на этапе connect тикет не проверяется, слот остаётся занятым и ждёт клиента.
 
 ## План
 
