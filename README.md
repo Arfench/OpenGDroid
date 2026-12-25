@@ -526,6 +526,30 @@ A raw UDP probe against the same listen server (192.168.1.2, UDP 27015) reproduc
   not affect the outcome — only the key bytes do. So a structurally valid SteamID inside the
   key is required, i.e. a real Steam ticket.
 
+### Fake SteamID ticket (patched APK)
+
+The ticket step can be satisfied without a Steam login by patching GDroid's own APK:
+
+- apktool decode of `GDroid-0.1.31.apk`; in `com.sourcevrport.platform.GModSteamAuth` the method
+  `ticket()[B` was replaced with a hardcoded 40-byte array (`00 4c 5e 02 01 00 10 01 …`, the
+  first eight bytes a SteamID64 in little-endian, the rest arbitrary) instead of calling
+  JavaSteam. The APK was rebuilt, signed with a self-signed keystore and installed on the phone.
+- With that APK the phone joined the PC listen server (UDP 27015) and played for about six
+  minutes: `[RetailSteam] sent connect: protocol=24 version=2026.04.29 secure=0` →
+  `Connected to 192.168.1.2:27015` → `My Garry's Mod Server`, `Map: gm_flatgrass`,
+  `Server Number: 2`. On the server side the client shows up as `"unnamed"`, SteamID
+  `STEAM_ID_LAN`, with `Client connected with invalid ticket` in the server log.
+- Signon numbers from that run: `[RetailLua] requesting 65 of 387 server Lua files` →
+  `verified and mounted 387 server Lua files (1877902 bytes)`; `[RetailTables] advertising 250
+  classes, CRC 546b7a01` → `loaded 250 classes and 311 tables, schema CRC 546b7a01` (one
+  warning: `CBaseDoor: 3 props of DT_BaseToggle would land at foreign offsets`); `Client realm
+  ready: gamemode 'sandbox' (2409 ms)`. Phases: connected->new 1816 ms, new->prespawn 7924 ms,
+  prespawn->spawn 38 ms, spawn->full 4331 ms, full->first frame 2355 ms. In game ~29 fps
+  (frame p50 34.5 ms), texture memory 251 MiB.
+- A reconnect attempt answered with `secure=1` ended at once with `Disconnected: STEAM
+  validation rejected`: the fake ticket only passes an insecure listen server (`secure=0` in the
+  challenge); a secure server demands a real Steam ticket.
+
 ## Roadmap
 
 ### Done
@@ -1087,6 +1111,30 @@ extras, ограничение heap, сборку окружения и разр
   а 32 случайных ненулевых байта проходят до `S2C_CONNECTION`. Имя и clientChallenge на
   результат не влияют — только байты ключа. Значит, внутри ключа нужен структурно валидный
   SteamID, то есть настоящий Steam-тикет.
+
+### Подменённый SteamID-тикет (пропатченный APK)
+
+Шаг с тикетом можно закрыть без входа в Steam, пропатчив сам APK GDroid:
+
+- apktool-разборка `GDroid-0.1.31.apk`; в `com.sourcevrport.platform.GModSteamAuth` метод
+  `ticket()[B` заменён на жёстко заданный 40-байтовый массив (`00 4c 5e 02 01 00 10 01 …`,
+  первые восемь байт — SteamID64 в little-endian, остальное произвольно) вместо вызова
+  JavaSteam. APK пересобран, подписан самодельным ключом и установлен на телефон.
+- С этим APK телефон зашёл на ПК-сервер (UDP 27015) и играл около шести минут:
+  `[RetailSteam] sent connect: protocol=24 version=2026.04.29 secure=0` →
+  `Connected to 192.168.1.2:27015` → `My Garry's Mod Server`, `Map: gm_flatgrass`,
+  `Server Number: 2`. На сервере клиент виден как `"unnamed"`, SteamID `STEAM_ID_LAN`, в логе
+  сервера — `Client connected with invalid ticket`.
+- Цифры signon из того запуска: `[RetailLua] requesting 65 of 387 server Lua files` →
+  `verified and mounted 387 server Lua files (1877902 bytes)`; `[RetailTables] advertising 250
+  classes, CRC 546b7a01` → `loaded 250 classes and 311 tables, schema CRC 546b7a01` (одно
+  предупреждение: `CBaseDoor: 3 props of DT_BaseToggle would land at foreign offsets`);
+  `Client realm ready: gamemode 'sandbox' (2409 ms)`. Фазы: connected->new 1816 мс,
+  new->prespawn 7924 мс, prespawn->spawn 38 мс, spawn->full 4331 мс, full->first frame 2355 мс.
+  В игре ~29 fps (кадр p50 34.5 мс), текстурной памяти 251 МиБ.
+- Повторное подключение, на которое сервер ответил `secure=1`, сразу закончилось
+  `Disconnected: STEAM validation rejected`: подменённый тикет проходит только на небезопасном
+  listen-сервере (`secure=0` в challenge); защищённый сервер требует настоящий Steam-тикет.
 
 ## План
 
