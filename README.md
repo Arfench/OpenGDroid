@@ -546,9 +546,10 @@ The ticket step can be satisfied without a Steam login by patching GDroid's own 
   ready: gamemode 'sandbox' (2409 ms)`. Phases: connected->new 1816 ms, new->prespawn 7924 ms,
   prespawn->spawn 38 ms, spawn->full 4331 ms, full->first frame 2355 ms. In game ~29 fps
   (frame p50 34.5 ms), texture memory 251 MiB.
-- A reconnect attempt answered with `secure=1` ended at once with `Disconnected: STEAM
-  validation rejected`: the fake ticket only passes an insecure listen server (`secure=0` in the
-  challenge); a secure server demands a real Steam ticket.
+- A connection to an internet server (`cozy.pizdec.lol:27015`) got `secure=1` in its challenge
+  and ended at once with `Disconnected: STEAM validation rejected`: the fake ticket only passes
+  an insecure server (`secure=0` in the challenge, as the local listen server); a VAC-secured
+  server demands a real Steam ticket.
 
 ## Roadmap
 
@@ -1132,9 +1133,10 @@ extras, ограничение heap, сборку окружения и разр
   `Client realm ready: gamemode 'sandbox' (2409 ms)`. Фазы: connected->new 1816 мс,
   new->prespawn 7924 мс, prespawn->spawn 38 мс, spawn->full 4331 мс, full->first frame 2355 мс.
   В игре ~29 fps (кадр p50 34.5 мс), текстурной памяти 251 МиБ.
-- Повторное подключение, на которое сервер ответил `secure=1`, сразу закончилось
-  `Disconnected: STEAM validation rejected`: подменённый тикет проходит только на небезопасном
-  listen-сервере (`secure=0` в challenge); защищённый сервер требует настоящий Steam-тикет.
+- Подключение к интернет-серверу (`cozy.pizdec.lol:27015`) получило `secure=1` в challenge и
+  сразу закончилось `Disconnected: STEAM validation rejected`: подменённый тикет проходит только
+  на небезопасном сервере (`secure=0` в challenge, как у локального listen-сервера);
+  VAC-защищённый сервер требует настоящий Steam-тикет.
 
 ## План
 
